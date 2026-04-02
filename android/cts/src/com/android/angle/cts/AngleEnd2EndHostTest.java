@@ -93,6 +93,25 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
     @Option(name = "skip-api-level-check", description = "Skip API level check. Default is false.")
     private boolean mSkipApiLevelCheck = false;
 
+    private static final int DEFAULT_MAX_TIMEOUT_MINUTES = 240;
+
+    @Option(
+            name = "cts-module-timeout-minutes",
+            description =
+                    "Timeout for the entire CTS module in minutes. Default is 20. Max is "
+                            + DEFAULT_MAX_TIMEOUT_MINUTES
+                            + " minutes.")
+    private int mCtsModuleTimeoutMinutes = 20;
+
+    @Option(
+            name = "allow-unbounded-timeouts",
+            description =
+                    "Bypass the safety cap ("
+                            + DEFAULT_MAX_TIMEOUT_MINUTES
+                            + " minutes) for CTS module timeouts. Use with caution for"
+                            + " slow hardware.")
+    private boolean mAllowUnboundedTimeouts = false;
+
     @Option(
             name = "override-expectations-file",
             description =
@@ -488,8 +507,33 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
 
         try {
             // We don't have feedback for individual test progress, so set all the timeouts to the
-            // same overall end2end test suite limit.
-            Duration timeout = Duration.ofMinutes(20);
+            // Enforce safety limits: Min 1 min, Max 240 mins (4 hours)
+            int maxAllowedMinutes =
+                    mAllowUnboundedTimeouts ? Integer.MAX_VALUE : DEFAULT_MAX_TIMEOUT_MINUTES;
+            int clampedTimeoutMinutes =
+                    Math.max(1, Math.min(mCtsModuleTimeoutMinutes, maxAllowedMinutes));
+
+            CLog.i("CTS module timeout: %d minutes.", clampedTimeoutMinutes);
+
+            if (mCtsModuleTimeoutMinutes > DEFAULT_MAX_TIMEOUT_MINUTES) {
+                if (mAllowUnboundedTimeouts) {
+                    CLog.w(
+                            "Unsafe timeout enabled: CTS module timeout set to unbounded %d"
+                                    + " minutes.",
+                            clampedTimeoutMinutes);
+                } else {
+                    CLog.w(
+                            "Requested timeout (%d minutes) exceeds safety cap. Clamped to %d"
+                                    + " minutes.",
+                            mCtsModuleTimeoutMinutes, DEFAULT_MAX_TIMEOUT_MINUTES);
+                    CLog.w(
+                            "To allow timeouts > "
+                                    + DEFAULT_MAX_TIMEOUT_MINUTES
+                                    + " minutes, you must also set"
+                                    + " --allow-unbounded-timeouts true.");
+                }
+            }
+            Duration timeout = Duration.ofMinutes(clampedTimeoutMinutes);
             DeviceTestRunOptions opts = new DeviceTestRunOptions(ANGLE_E2E_TEST_PKG_NAME);
             opts.setTestClassName("com.android.angle.test.AngleEnd2EndTest");
             opts.setTestMethodName("testAngleEnd2End");
