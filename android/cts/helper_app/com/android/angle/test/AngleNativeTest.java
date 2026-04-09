@@ -22,10 +22,12 @@ import android.app.NativeActivity;
 import android.os.Bundle;
 import android.util.Log;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 
 public final class AngleNativeTest extends NativeActivity {
     private static final String TAG = "AngleNativeTest";
@@ -61,6 +63,25 @@ public final class AngleNativeTest extends NativeActivity {
         return commandLineFlags;
     }
 
+    private void clearShaderCache() {
+        Log.i(TAG, "Clearing shader cache...");
+        File[] cacheDirs = {getCacheDir(), createDeviceProtectedStorageContext().getCacheDir()};
+        for (File cacheDir : cacheDirs) {
+            if (cacheDir != null && cacheDir.exists()) {
+                File[] children = cacheDir.listFiles();
+                if (children != null) {
+                    for (File child : children) {
+                        try (Stream<Path> stream = Files.walk(child.toPath())) {
+                            stream.map(Path::toFile).forEach(java.io.File::delete);
+                        } catch (IOException e) {
+                            Log.e(TAG, "Failed to delete shader cache File '" + child + "': ", e);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /** Run the ANGLE end2end tests. */
     public void runEnd2EndTests() {
         Path stdoutFilePath = Paths.get(OUTPUT_DIRECTORY).resolve(STDOUT_FILENAME);
@@ -72,6 +93,8 @@ public final class AngleNativeTest extends NativeActivity {
             // Exit the test, since the log file is inaccessible.
             throw new AssertionError("Failed to delete stdout file '" + stdoutFilePath + "'", e);
         }
+
+        clearShaderCache();
 
         nativeRunTests(getCommandLineFlags(), "", stdoutFilePath.toString());
     }
