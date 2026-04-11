@@ -157,16 +157,12 @@ if (is_android) {
     }
   }
 
-  if (!defined(default_android_ndk_root)) {
-    default_android_ndk_root = "//third_party/android_toolchain/ndk"
-    default_android_ndk_version = "r28"
-  } else {
-    assert(defined(default_android_ndk_version))
-  }
+  android_ndk_root = "//third_party/android_toolchain/ndk"
+  android_ndk_version = "r28"
 
   public_android_sdk_root = "//third_party/android_sdk/public"
-  public_android_sdk_platform_version = "36.1"
-  public_android_sdk_build_tools_version = "36.1.0"
+  public_android_sdk_platform_version = "37.0"
+  public_android_sdk_build_tools_version = "37.0.0"
   if (android_sdk_release == "b") {
     default_android_sdk_root = public_android_sdk_root
     default_android_sdk_platform_version = public_android_sdk_platform_version
@@ -236,9 +232,6 @@ if (is_android) {
          "SDK release " + android_sdk_release + " not recognized.")
 
   declare_args() {
-    android_ndk_root = default_android_ndk_root
-    android_ndk_version = default_android_ndk_version
-
     android_ndk_api_level = default_min_sdk_version
 
     if (current_cpu == "riscv64" && default_min_sdk_version < 35) {
@@ -369,11 +362,7 @@ if (is_android) {
 
     # Component build breaks javaless renderers - see
     # go/javaless-renderers-component-build
-    # Ensuring that we are on version 37+ as that's what's required for aapt2
-    # to read our manifest. Once 37 is the default public SDK that check can go
-    # away.
-    enable_javaless_renderers =
-        !is_component_build && android_sdk_platform_version != "36.1"
+    enable_javaless_renderers = !is_component_build
 
     # Enables trace event injection on Android views with bytecode rewriting.
     # This adds an additional step on android_app_bundle_module targets that
