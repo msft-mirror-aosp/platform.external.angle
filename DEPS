@@ -45,7 +45,7 @@ vars = {
   'checkout_angle_mesa': False,
 
   # Version of Chromium our Chromium-based DEPS are mirrored from.
-  'chromium_revision': 'baacf28b938ddea6cb6813a943d389dabd269a06',
+  'chromium_revision': '05dc1be2622dea01a692a4de937537ed1bbaf521',
   # We never want to checkout chromium,
   # but need a dummy DEPS entry for the autoroller
   'dummy_checkout_chromium': False,
@@ -82,7 +82,7 @@ vars = {
 
   # the commit queue can handle CLs rolling Fuchsia sdk
   # and whatever else without interference from each other.
-  'fuchsia_version': 'version:31.20260327.5.1',
+  'fuchsia_version': 'version:31.20260416.4.1',
 
   # Three lines of non-changing comments so that
   # the commit queue can handle CLs rolling luci-go
@@ -148,6 +148,7 @@ vars = {
   'checkout_angle_restricted_trace_20_minutes_till_dawn': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_2_3_4_player_mini_games': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_3d_pool_ball': 'checkout_angle_restricted_traces',
+  'checkout_angle_restricted_trace_88_fortunes_casino_slot': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_ace_racer': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_afk_arena': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_age_of_origins_z': 'checkout_angle_restricted_traces',
@@ -162,6 +163,7 @@ vars = {
   'checkout_angle_restricted_trace_antutu_refinery': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_apex_girl': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_archero_2': 'checkout_angle_restricted_traces',
+  'checkout_angle_restricted_trace_arena_breakout': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_arena_of_valor': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_arknights': 'checkout_angle_restricted_traces',
   'checkout_angle_restricted_trace_asphalt_8': 'checkout_angle_restricted_traces',
@@ -536,7 +538,7 @@ vars = {
 deps = {
 
   'build': {
-    'url': Var('chromium_git') + '/chromium/src/build.git@9fd8acf92f5903e357cba3010501392fb47bf211',
+    'url': Var('chromium_git') + '/chromium/src/build.git@71caaf82b3b605378fb82bf7380164c8104304ad',
     'condition': 'not build_with_chromium',
   },
 
@@ -554,7 +556,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/linux-${{arch}}',
-        'version': 'git_revision:ec56d4d935a0e2ab9d52b88dd00c93ec51233055',
+        'version': 'git_revision:ab5eb1783d8d5c1a40e56393b1b52c4b25692cf1',
       }
     ],
     'dep_type': 'cipd',
@@ -565,7 +567,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/mac-${{arch}}',
-        'version': 'git_revision:ec56d4d935a0e2ab9d52b88dd00c93ec51233055',
+        'version': 'git_revision:ab5eb1783d8d5c1a40e56393b1b52c4b25692cf1',
       }
     ],
     'dep_type': 'cipd',
@@ -587,7 +589,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/windows-amd64',
-        'version': 'git_revision:ec56d4d935a0e2ab9d52b88dd00c93ec51233055',
+        'version': 'git_revision:ab5eb1783d8d5c1a40e56393b1b52c4b25692cf1',
       }
     ],
     'dep_type': 'cipd',
@@ -595,7 +597,7 @@ deps = {
   },
 
   'testing': {
-    'url': '{chromium_git}/chromium/src/testing@e048edbe629816c543f9ba85f60b055eb5264c62',
+    'url': '{chromium_git}/chromium/src/testing@686b2696860049f4188981a94a6ee32704a69620',
     'condition': 'not build_with_chromium',
   },
 
@@ -679,7 +681,7 @@ deps = {
       'packages': [
           {
                'package': 'chromium/third_party/android_build_tools/manifest_merger',
-               'version': 'o1Bt-Bx435D2r3hIbZWAp6bAdPRb9X5Dl4O3uEjY7tsC',
+               'version': '0rmwfYwKE6YVzeH3Jo4JwqDYNjs_qr6dO5YTaQ0FAssC',
           },
       ],
       'condition': 'checkout_android and not build_with_chromium',
@@ -810,7 +812,7 @@ deps = {
   },
 
   'third_party/depot_tools': {
-    'url': Var('chromium_git') + '/chromium/tools/depot_tools.git@0ea4801192281fff1675855b6c03fd71811133e2',
+    'url': Var('chromium_git') + '/chromium/tools/depot_tools.git@442cbd6d584d2c992ca9bcc19ecbd2235bea772e',
     'condition': 'not build_with_chromium',
   },
 
@@ -927,7 +929,7 @@ deps = {
   },
 
   'third_party/llvm-libc/src': {
-    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libc.git@b91786fe7721ead25f0eb7897c9b30790675ebbc',
+    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libc.git@cfa69897b08a4e491072da2964011dd67848aab6',
     'condition': 'not build_with_chromium',
   },
 
@@ -1210,7 +1212,7 @@ deps = {
   },
 
   'tools/perf': {
-    'url': Var('chromium_git') + '/chromium/src/tools/perf@8c2e8a51cc61b484b1dd200e9074c3f983a0b12b',
+    'url': Var('chromium_git') + '/chromium/src/tools/perf@cb4971271c49098847a8dc61149fc3fa00372e0e',
     'condition': 'not build_with_chromium',
   },
 
@@ -1323,6 +1325,16 @@ deps = {
       ],
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_3d_pool_ball',
+  },
+  'src/tests/restricted_traces/88_fortunes_casino_slot': {
+      'packages': [
+        {
+            'package': 'angle/traces/88_fortunes_casino_slot',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_88_fortunes_casino_slot',
   },
   'src/tests/restricted_traces/ace_racer': {
       'packages': [
@@ -1463,6 +1475,16 @@ deps = {
       ],
       'dep_type': 'cipd',
       'condition': 'checkout_angle_restricted_trace_archero_2',
+  },
+  'src/tests/restricted_traces/arena_breakout': {
+      'packages': [
+        {
+            'package': 'angle/traces/arena_breakout',
+            'version': 'version:1',
+        },
+      ],
+      'dep_type': 'cipd',
+      'condition': 'checkout_angle_restricted_trace_arena_breakout',
   },
   'src/tests/restricted_traces/arena_of_valor': {
       'packages': [
