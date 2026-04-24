@@ -1195,6 +1195,7 @@ cc_library_shared {
         "src/tests/gl_tests/gles1/CurrentNormalTest.cpp",
         "src/tests/gl_tests/gles1/CurrentTextureCoordsTest.cpp",
         "src/tests/gl_tests/gles1/DrawTextureTest.cpp",
+        "src/tests/gl_tests/gles1/EXTTextureLodBiasTest.cpp",
         "src/tests/gl_tests/gles1/FogTest.cpp",
         "src/tests/gl_tests/gles1/FramebufferObjectTest.cpp",
         "src/tests/gl_tests/gles1/LightsTest.cpp",
@@ -2788,6 +2789,7 @@ cc_library_static {
         "src/compiler/translator/spirv/BuiltinsWorkaround.cpp",
         "src/compiler/translator/spirv/OutputSPIRV.cpp",
         "src/compiler/translator/spirv/TranslatorSPIRV.cpp",
+        "src/compiler/translator/tree_ops/AddDefaultReturnStatements.cpp",
         "src/compiler/translator/tree_ops/ClampFragDepth.cpp",
         "src/compiler/translator/tree_ops/ClampIndirectIndices.cpp",
         "src/compiler/translator/tree_ops/ClampPointSize.cpp",
@@ -3268,6 +3270,8 @@ cc_genrule {
         "src/compiler/translator/spirv/OutputSPIRV.h",
         "src/compiler/translator/spirv/TranslatorSPIRV.cpp",
         "src/compiler/translator/spirv/TranslatorSPIRV.h",
+        "src/compiler/translator/tree_ops/AddDefaultReturnStatements.cpp",
+        "src/compiler/translator/tree_ops/AddDefaultReturnStatements.h",
         "src/compiler/translator/tree_ops/ClampFragDepth.cpp",
         "src/compiler/translator/tree_ops/ClampFragDepth.h",
         "src/compiler/translator/tree_ops/ClampIndirectIndices.cpp",
@@ -3350,8 +3354,6 @@ cc_genrule {
         "src/compiler/translator/tree_ops/glsl/apple/RewriteRowMajorMatrices.h",
         "src/compiler/translator/tree_ops/glsl/apple/UnfoldShortCircuitAST.cpp",
         "src/compiler/translator/tree_ops/glsl/apple/UnfoldShortCircuitAST.h",
-        "src/compiler/translator/tree_ops/hlsl/AddDefaultReturnStatements.cpp",
-        "src/compiler/translator/tree_ops/hlsl/AddDefaultReturnStatements.h",
         "src/compiler/translator/tree_ops/hlsl/ArrayReturnValueToOutParameter.cpp",
         "src/compiler/translator/tree_ops/hlsl/ArrayReturnValueToOutParameter.h",
         "src/compiler/translator/tree_ops/hlsl/BreakVariableAliasingInInnerLoops.cpp",
@@ -7410,6 +7412,49 @@ cc_defaults {
 }
 
 cc_defaults {
+    name: "third_party_abseil_cpp_absl_base_hardening",
+    srcs: [
+        "third_party/abseil-cpp/absl/base/internal/hardening.cc",
+    ],
+    defaults: [
+        "angle_common_auto_cflags",
+        "angle_common_library_cflags",
+        "buildtools_third_party_libc++_all_modules",
+        "buildtools_third_party_libc++_headers",
+        "third_party_abseil_cpp_absl_base_config",
+        "third_party_abseil_cpp_absl_base_core_headers",
+    ],
+    local_include_dirs: [
+        "",
+        "third_party/abseil-cpp/",
+    ],
+    cflags: [
+        "-DABSL_ALLOCATOR_NOTHROW=1",
+        "-Wno-c++11-narrowing",
+        "-Wno-exit-time-destructors",
+        "-Wno-unsafe-buffer-usage-in-static-sized-array",
+        "-Wno-unused-but-set-variable",
+        "-Wno-unused-variable",
+    ],
+    sdk_version: "current",
+    stl: "libc++_static",
+    sanitize: {
+        cfi: false,
+    },
+    whole_program_vtables: true,
+    ldflags: [
+        "-Wl,-plugin-opt,O2",
+    ],
+    arch: {
+        arm64: {
+            cflags: [
+                "-D__ARM_NEON__=1",
+            ],
+        },
+    },
+}
+
+cc_defaults {
     name: "third_party_abseil_cpp_absl_types_span",
     defaults: [
         "angle_common_auto_cflags",
@@ -7419,6 +7464,7 @@ cc_defaults {
         "third_party_abseil_cpp_absl_algorithm_algorithm",
         "third_party_abseil_cpp_absl_base_config",
         "third_party_abseil_cpp_absl_base_core_headers",
+        "third_party_abseil_cpp_absl_base_hardening",
         "third_party_abseil_cpp_absl_base_nullability",
         "third_party_abseil_cpp_absl_base_throw_delegate",
         "third_party_abseil_cpp_absl_hash_weakly_mixed_integer",
