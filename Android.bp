@@ -3344,6 +3344,8 @@ cc_genrule {
         "src/compiler/translator/tree_ops/SimplifyLoopConditions.h",
         "src/compiler/translator/tree_ops/SplitSequenceOperator.cpp",
         "src/compiler/translator/tree_ops/SplitSequenceOperator.h",
+        "src/compiler/translator/tree_ops/glsl/ExpandFragmentOutputsToVec4.cpp",
+        "src/compiler/translator/tree_ops/glsl/ExpandFragmentOutputsToVec4.h",
         "src/compiler/translator/tree_ops/glsl/RegenerateStructNames.cpp",
         "src/compiler/translator/tree_ops/glsl/RegenerateStructNames.h",
         "src/compiler/translator/tree_ops/glsl/RewriteRepeatedAssignToSwizzled.cpp",
