@@ -6505,7 +6505,8 @@
         { "kind" : "IdRef", "name" : "Hit Object" },
         { "kind" : "IdRef", "name" : "Ray Query" },
         { "kind" : "IdRef", "name" : "SBT Record Index" },
-        { "kind" : "IdRef", "name" : "Hit Object Attributes" }
+        { "kind" : "IdRef", "name" : "Hit Object Attributes" },
+        { "kind" : "IdRef", "quantifier" : "?", "name" : "Hit Kind" }
       ],
       "capabilities" : [ "ShaderInvocationReorderEXT" ],
       "version" : "None"
@@ -11599,6 +11600,34 @@
       "version" : "None"
     },
     {
+      "opname" : "OpPredicatedLoadINTEL",
+      "class"  : "Memory",
+      "opcode" : 6258,
+      "operands" : [
+        { "kind" : "IdResultType" },
+        { "kind" : "IdResult" },
+        { "kind" : "IdRef",                          "name" : "Pointer" },
+        { "kind" : "IdRef",                          "name" : "Predicate" },
+        { "kind" : "IdRef",                          "name" : "Default Value" },
+        { "kind" : "MemoryAccess", "quantifier" : "?" }
+      ],
+      "capabilities" : [ "PredicatedIOINTEL" ],
+      "version" : "None"
+    },
+    {
+      "opname" : "OpPredicatedStoreINTEL",
+      "class"  : "Memory",
+      "opcode" : 6259,
+      "operands" : [
+        { "kind" : "IdRef",                          "name" : "Pointer" },
+        { "kind" : "IdRef",                          "name" : "Object" },
+        { "kind" : "IdRef",                          "name" : "Predicate" },
+        { "kind" : "MemoryAccess", "quantifier" : "?" }
+      ],
+      "capabilities" : [ "PredicatedIOINTEL" ],
+      "version" : "None"
+    },
+    {
       "opname" : "OpGroupIMulKHR",
       "class"  : "Group",
       "opcode" : 6401,
@@ -16143,6 +16172,12 @@
           "version": "1.0"
         },
         {
+          "enumerant" : "FragmentCoverageMaskMESA",
+          "value" : 4096,
+          "capabilities" : [ "FragmentCoverageMESA" ],
+          "version" : "None"
+        },
+        {
           "enumerant" : "CoreIDARM",
           "value" : 4160,
           "capabilities" : [ "CoreBuiltinsARM" ],
@@ -17280,6 +17315,13 @@
           "enumerant" : "UniformDecoration",
           "value" : 71,
           "version" : "1.6"
+        },
+        {
+          "enumerant" : "FragmentCoverageMESA",
+          "value" : 4097,
+          "capabilities" : [ "Shader" ],
+          "extensions" : [ "SPV_MESA_fragment_coverage_mask" ],
+          "version" : "None"
         },
         {
           "enumerant" : "CoreBuiltinsARM",
@@ -18657,6 +18699,18 @@
           "capabilities" : [ "SpecConditionalINTEL" ],
           "extensions" : [ "SPV_INTEL_function_variants" ],
           "provisional" : true,
+          "version": "None"
+        },
+        {
+          "enumerant" : "PredicatedIOINTEL",
+          "value" : 6257,
+          "extensions" : [ "SPV_INTEL_predicated_io" ],
+          "version" : "None"
+        },
+        {
+          "enumerant" : "RoundedDivideSqrtINTEL",
+          "value" : 6265,
+          "extensions" : [ "SPV_INTEL_rounded_divide_sqrt" ],
           "version": "None"
         },
         {
