@@ -2829,7 +2829,6 @@ cc_library_static {
         "src/compiler/translator/tree_ops/SplitSequenceOperator.cpp",
         "src/compiler/translator/tree_ops/spirv/ClampGLLayer.cpp",
         "src/compiler/translator/tree_ops/spirv/EmulateAdvancedBlendEquations.cpp",
-        "src/compiler/translator/tree_ops/spirv/EmulateDithering.cpp",
         "src/compiler/translator/tree_ops/spirv/EmulateFragColorData.cpp",
         "src/compiler/translator/tree_ops/spirv/EmulateFramebufferFetch.cpp",
         "src/compiler/translator/tree_ops/spirv/EmulateYUVBuiltIns.cpp",
@@ -2853,7 +2852,6 @@ cc_library_static {
         "src/compiler/translator/tree_util/RewriteSampleMaskVariable.cpp",
         "src/compiler/translator/tree_util/RunAtTheBeginningOfShader.cpp",
         "src/compiler/translator/tree_util/RunAtTheEndOfShader.cpp",
-        "src/compiler/translator/tree_util/SpecializationConstant.cpp",
         "src/compiler/translator/util.cpp",
     ],
     static_libs: [
@@ -3416,8 +3414,6 @@ cc_genrule {
         "src/compiler/translator/tree_ops/spirv/ClampGLLayer.h",
         "src/compiler/translator/tree_ops/spirv/EmulateAdvancedBlendEquations.cpp",
         "src/compiler/translator/tree_ops/spirv/EmulateAdvancedBlendEquations.h",
-        "src/compiler/translator/tree_ops/spirv/EmulateDithering.cpp",
-        "src/compiler/translator/tree_ops/spirv/EmulateDithering.h",
         "src/compiler/translator/tree_ops/spirv/EmulateFragColorData.cpp",
         "src/compiler/translator/tree_ops/spirv/EmulateFragColorData.h",
         "src/compiler/translator/tree_ops/spirv/EmulateFramebufferFetch.cpp",
@@ -3475,8 +3471,6 @@ cc_genrule {
         "src/compiler/translator/tree_util/RunAtTheBeginningOfShader.h",
         "src/compiler/translator/tree_util/RunAtTheEndOfShader.cpp",
         "src/compiler/translator/tree_util/RunAtTheEndOfShader.h",
-        "src/compiler/translator/tree_util/SpecializationConstant.cpp",
-        "src/compiler/translator/tree_util/SpecializationConstant.h",
         "src/compiler/translator/tree_util/Visit.h",
         "src/compiler/translator/util.cpp",
         "src/compiler/translator/util.h",
@@ -10016,7 +10010,7 @@ prebuilt_etc {
 java_defaults {
     name: "ANGLE_java_defaults",
     sdk_version: "system_current",
-    target_sdk_version: "35",
+    target_sdk_version: "37",
     min_sdk_version: "28",
     compile_multilib: "both",
     use_embedded_native_libs: true,
@@ -10043,7 +10037,7 @@ java_defaults {
 android_library {
     name: "ANGLE_library",
     sdk_version: "system_current",
-    target_sdk_version: "35",
+    target_sdk_version: "37",
     min_sdk_version: "28",
     resource_dirs: [
         "src/android_system_settings/res",
@@ -10082,7 +10076,7 @@ android_app {
 java_defaults {
     name: "ANGLE_java_settings_defaults",
     sdk_version: "system_current",
-    target_sdk_version: "35",
+    target_sdk_version: "37",
     min_sdk_version: "28",
     compile_multilib: "both",
     use_embedded_native_libs: true,
