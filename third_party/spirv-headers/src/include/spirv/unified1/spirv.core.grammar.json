@@ -12549,9 +12549,10 @@
           "version" : "None"
         },
         {
-          "enumerant" : "ForceOpacityMicromap2StateEXT",
+          "enumerant" : "ForceOpacityMicromap2StateKHR",
+          "aliases" : [ "ForceOpacityMicromap2StateEXT" ],
           "value" : "0x0400",
-          "capabilities" : [ "RayTracingOpacityMicromapEXT" ],
+          "capabilities" : [ "RayTracingOpacityMicromapKHR" ],
           "version" : "None"
         }
       ]
@@ -13577,6 +13578,15 @@
           "version" : "None"
         },
         {
+          "enumerant" : "OpacityMicromapIdKHR",
+          "value" : 6031,
+          "capabilities" : [ "RayTracingOpacityMicromapExecutionModeKHR" ],
+          "parameters" : [
+            { "kind" : "IdRef", "name" : "Enable" }
+          ],
+          "version" : "None"
+        },
+        {
           "enumerant" : "StreamingInterfaceINTEL",
           "value" : 6154,
           "parameters" : [
@@ -14594,6 +14604,12 @@
           "value" : 2,
           "capabilities" : [ "Linkage" ],
           "extensions" : [ "SPV_KHR_linkonce_odr" ],
+          "version" : "None"
+        },
+        {
+          "enumerant" : "WeakAMD",
+          "value" : 3,
+          "capabilities" : [ "WeakLinkageAMD" ],
           "version" : "None"
         }
       ]
@@ -16170,12 +16186,6 @@
           "version": "1.0"
         },
         {
-          "enumerant" : "FragmentCoverageMaskMESA",
-          "value" : 4096,
-          "capabilities" : [ "FragmentCoverageMESA" ],
-          "version" : "None"
-        },
-        {
           "enumerant" : "CoreIDARM",
           "value" : 4160,
           "capabilities" : [ "CoreBuiltinsARM" ],
@@ -17315,13 +17325,6 @@
           "version" : "1.6"
         },
         {
-          "enumerant" : "FragmentCoverageMESA",
-          "value" : 4097,
-          "capabilities" : [ "Shader" ],
-          "extensions" : [ "SPV_MESA_fragment_coverage_mask" ],
-          "version" : "None"
-        },
-        {
           "enumerant" : "CoreBuiltinsARM",
           "value" : 4165,
           "extensions" : [ "SPV_ARM_core_builtins" ],
@@ -17745,6 +17748,13 @@
           "version" : "None"
         },
         {
+          "enumerant" : "WeakLinkageAMD",
+          "value" : 5181,
+          "capabilities" : [ "Linkage" ],
+          "extensions" : [ "SPV_AMD_weak_linkage" ],
+          "version" : "None"
+        },
+        {
           "enumerant" : "SampleMaskOverrideCoverageNV",
           "value" : 5249,
           "capabilities" : [ "SampleRateShading" ],
@@ -18049,10 +18059,11 @@
           "version" : "None"
         },
         {
-          "enumerant" : "RayTracingOpacityMicromapEXT",
+          "enumerant" : "RayTracingOpacityMicromapKHR",
+          "aliases" : ["RayTracingOpacityMicromapEXT"],
           "value" : 5381,
           "capabilities" : [ "Shader" ],
-          "extensions" : [ "SPV_EXT_opacity_micromap" ],
+          "extensions" : ["SPV_KHR_opacity_micromap", "SPV_EXT_opacity_micromap"],
           "version" : "None"
         },
         {
@@ -18527,6 +18538,13 @@
           "enumerant" : "FMAKHR",
           "value" : 6030,
           "extensions" : [ "SPV_KHR_fma" ],
+          "version" : "None"
+        },
+        {
+          "enumerant" : "RayTracingOpacityMicromapExecutionModeKHR",
+          "value" : 6032,
+          "capabilities" : [ "Shader" ],
+          "extensions" : [ "SPV_KHR_opacity_micromap" ],
           "version" : "None"
         },
         {

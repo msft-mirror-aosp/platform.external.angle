@@ -35,6 +35,6 @@ pkg.depend(
         repo = "chromium/src",
         ref = "refs/heads/main",
         path = "infra/config/targets",
-        revision = "6401ece8543ebd9d07cbc91b84719066057e574c",
+        revision = "5e4cafd98729713e38f9238180c2a3db7f10799c",
     ),
 )

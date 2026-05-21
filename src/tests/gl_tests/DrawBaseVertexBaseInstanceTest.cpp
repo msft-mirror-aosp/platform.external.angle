@@ -835,6 +835,41 @@ TEST_P(DrawBaseVertexBaseInstanceTest, CanCompile)
     setupProgram(p3, false, true);
 }
 
+// Tests that negative baseVertex works properly.
+TEST_P(DrawBaseVertexBaseInstanceTest, NegativeBaseVertex)
+{
+    ANGLE_SKIP_TEST_IF(!requestExtensions());
+
+    GLProgram program;
+    setupProgram(program, false, false);
+
+    GLBuffer vertexBuffer;
+    GLBuffer indexBuffer;
+    setupIndexedBuffers(vertexBuffer, indexBuffer);
+    setupPositionVertexAttribPointer();
+
+    // Create a new index buffer with shifted indices: {4, 5, 6, 4, 6, 7}
+    // These indices point to the second quad (vertices 4, 5, 6, 7).
+    std::vector<GLushort> shiftedIndices = {4, 5, 6, 4, 6, 7};
+    GLBuffer shiftedIndexBuffer;
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, shiftedIndexBuffer);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(GLushort) * shiftedIndices.size(),
+                 shiftedIndices.data(), GL_STATIC_DRAW);
+
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    // Draw using baseVertex = -4.
+    // This should shift the indices back to {0, 1, 2, 0, 2, 3}, drawing the first quad!
+    glDrawElementsInstancedBaseVertexBaseInstanceANGLE(
+        GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, reinterpret_cast<GLvoid *>(static_cast<uintptr_t>(0)),
+        1, -4, 0);
+
+    ASSERT_GL_NO_ERROR();
+
+    // Check that the first quad was drawn as white.
+    EXPECT_PIXEL_NEAR(16, 16, 255, 255, 255, 255, 3);
+}
+
 // Tests if baseInstance works properly with instanced array with non-zero divisor
 TEST_P(DrawBaseVertexBaseInstanceTest, BaseInstanceDivisor)
 {
@@ -1640,6 +1675,115 @@ void main()
     const int h = getWindowHeight();
     EXPECT_PIXEL_RECT_EQ(0, 0, w / 2 - 1, h, GLColor::green);
     EXPECT_PIXEL_RECT_EQ(w / 2 + 1, 0, w - (w / 2 + 1), h, GLColor::black);
+}
+
+TEST_P(DrawBaseVertexBaseInstanceTest_ES3, BaseInstanceDivisorIndexing)
+{
+    ANGLE_SKIP_TEST_IF(!EnsureGLExtensionEnabled("GL_EXT_base_instance") ||
+                       !EnsureGLExtensionEnabled("GL_ANGLE_base_vertex_base_instance"));
+
+    // Vertex shader: pass per-instance integer value through a flat varying.
+    constexpr char kVS[] = R"(#version 300 es
+#extension GL_ANGLE_base_vertex_base_instance_shader_builtin : require
+in vec4 a_position;
+in int a_instValue;
+flat out int v_instValue;
+flat out int v_instanceID;
+flat out int v_baseInstance;
+void main()
+{
+    v_instValue = a_instValue;
+    v_instanceID = gl_InstanceID;
+    v_baseInstance = gl_BaseInstance;
+    gl_Position = a_position;
+})";
+
+    // Fragment shader: output the instanced value as an integer.
+    constexpr char kFS[] = R"(#version 300 es
+precision highp int;
+flat in int v_instValue;
+flat in int v_instanceID;
+flat in int v_baseInstance;
+out ivec4 o_color;
+void main()
+{
+    o_color = ivec4(v_instValue, v_instanceID, v_baseInstance, 1);
+})";
+
+    ANGLE_GL_PROGRAM(program, kVS, kFS);
+    glUseProgram(program);
+
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    GLint posLoc  = glGetAttribLocation(program, "a_position");
+    GLint instLoc = glGetAttribLocation(program, "a_instValue");
+    ASSERT_NE(-1, posLoc);
+    ASSERT_NE(-1, instLoc);
+
+    // Render to a GL_RGBA32I texture via FBO for exact integer readback.
+    GLTexture intTex;
+    glBindTexture(GL_TEXTURE_2D, intTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32I, getWindowWidth(), getWindowHeight(), 0,
+                 GL_RGBA_INTEGER, GL_INT, nullptr);
+
+    GLFramebuffer fbo;
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, intTex, 0);
+    ASSERT_GLENUM_EQ(GL_FRAMEBUFFER_COMPLETE, glCheckFramebufferStatus(GL_FRAMEBUFFER));
+
+    // Position: a full-viewport triangle strip (4 vertices).
+    const float positions[] = {
+        -1.0f, -1.0f, 0.0f, 1.0f, 1.0f, -1.0f, 0.0f, 1.0f,
+        -1.0f, 1.0f,  0.0f, 1.0f, 1.0f, 1.0f,  0.0f, 1.0f,
+    };
+    GLBuffer posBuffer;
+    glBindBuffer(GL_ARRAY_BUFFER, posBuffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(positions), positions, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(posLoc);
+    glVertexAttribPointer(posLoc, 4, GL_FLOAT, GL_FALSE, 0, nullptr);
+
+    // Per-instance attribute: 8 distinct integer values, divisor = 3.
+    // Each value is a unique identifier for its buffer index.
+    const GLint instValues[] = {0, 1, 2, 3, 4, 5, 6, 7};
+    GLBuffer instBuffer;
+    glBindBuffer(GL_ARRAY_BUFFER, instBuffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(instValues), instValues, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(instLoc);
+    glVertexAttribIPointer(instLoc, 1, GL_INT, 0, nullptr);
+    glVertexAttribDivisor(instLoc, 3);
+    ASSERT_GL_NO_ERROR();
+
+    glViewport(0, 0, getWindowWidth(), getWindowHeight());
+    struct Subcase
+    {
+        GLsizei instanceCount;
+        GLuint baseInstance;
+    } subcases[]{
+        {.instanceCount = 1, .baseInstance = 0},
+        {.instanceCount = 1, .baseInstance = 4},
+        {.instanceCount = 1, .baseInstance = 7},
+        {.instanceCount = 6, .baseInstance = 3},
+    };
+
+    for (auto const &subcase : subcases)
+    {
+        SCOPED_TRACE(testing::Message()
+                     << "Subcase subcase{.instanceCount = " << subcase.instanceCount
+                     << ", .baseInstance = " << subcase.baseInstance << "}");
+        const GLint clearValue[] = {0, 0, 0, 0};
+        glClearBufferiv(GL_COLOR, 0, clearValue);
+        glDrawArraysInstancedBaseInstanceANGLE(GL_TRIANGLE_STRIP, 0, 4, subcase.instanceCount,
+                                               subcase.baseInstance);
+        ASSERT_GL_NO_ERROR();
+        GLint lastInstanceAttrIndex = subcase.baseInstance + (subcase.instanceCount - 1) / 3;
+        // SAFETY: Values chosen in the test cases, max value within 0..7.
+        GLint lastInstValue  = ANGLE_UNSAFE_BUFFERS(instValues[lastInstanceAttrIndex]);
+        GLint lastInstanceID = subcase.instanceCount - 1;
+        // R == instValue (per-instance attribute), G == gl_InstanceID, B == gl_BaseInstance.
+        GLColor32I expected(lastInstValue, lastInstanceID, static_cast<GLint>(subcase.baseInstance),
+                            1);
+        EXPECT_PIXEL_32I_COLOR(0, 0, expected);
+    }
 }
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(DrawBaseVertexBaseInstanceTest);

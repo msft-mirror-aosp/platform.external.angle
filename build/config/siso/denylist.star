@@ -11,15 +11,23 @@ load("./platform.star", "platform")
 def __step_config(ctx, step_config):
     # Denylist of tools that shouldn't run remotely.
     # TODO(http://b/513105742): Remove these scripts from list when missing inputs are fixed.
+    #
+    # How to remove a script from this list and enable remote execution:
+    # 1. Remove the script path from `python_scripts` (or other lists below).
+    # 2. Run a remote build for the target using strict remote mode to check for missing inputs:
+    #    autoninja -C out/Default -strict_remote -config=default-remote <target>
+    # 3. If the build fails due to missing inputs on RBE (e.g., helper scripts or assets):
+    #    - Fix this in the corresponding `BUILD.gn` (not in Siso star files) by adding the
+    #      missing files to the `inputs` list of the action target.
+    # 4. Re-build and verify the action succeeds remotely.
     python_scripts = [
         "base/win/embedded_i18n/create_string_rc.py",
         "build/modules/unified/generate_system_modulemap.py",
+        "build/private_code_test/ninja_parser.py",
         "build/rust/gni_impl/rustc_print_cfg.py",
         "build/rust/gni_impl/write_rustflags.py",
-        "chrome/browser/resources/accessibility/tools/generate_manifest.py",
         "chrome/test/chromedriver/embed_mobile_devices_in_cpp.py",
         "components/autofill/core/browser/data_model/autofill_ai/transpile_entity_schema.py",
-        "components/autofill/core/browser/form_parsing/transpile_regex_patterns.py",
         "components/language/content/browser/ulp_language_code_locator/ulp_serialized_to_static_c.py",
         "components/optimization_guide/tools/gen_on_device_proto_descriptors.py",
         "components/policy/resources/policy_templates.py",
@@ -37,11 +45,11 @@ def __step_config(ctx, step_config):
         "testing/libfuzzer/research/domatolpm/generator.py",
         "testing/libfuzzer/research/fuzzilli_idl_fuzzing/generator.py",
         "testing/scripts/rust/generate_script.py",
-        "third_party/blink/renderer/bindings/scripts/check_generated_file_list.py",
+        # Dynamically walks and loads 160+ translated grd files (xtb) and requires
+        # full grit python libraries. Too many dynamic dependencies to track.
         "third_party/blink/renderer/build/scripts/generate_permission_element_grd.py",
-        "third_party/blink/renderer/build/scripts/make_instrumenting_probes.py",
-        "third_party/blink/renderer/build/scripts/run_with_pythonpath.py",
-        "third_party/blink/renderer/core/lcp_critical_path_predictor/generate_element_locator_binary_proto.py",
+        # Dynamically walks and reads multiple test image files under
+        # web_tests/images/resources/ directory, making input tracking too complex.
         "third_party/blink/renderer/modules/webcodecs/fuzzer_seed_corpus/generate_image_corpus.py",
         "third_party/cast_core/public/src/build/chromium/cast_core_grpc_generator_wrapper.py",
         "third_party/catapult/tracing/bin/generate_about_tracing_contents",
@@ -55,6 +63,7 @@ def __step_config(ctx, step_config):
         "third_party/dawn/webgpu-cts/scripts/copy_files.py",
         "third_party/dawn/webgpu-cts/scripts/gen_ts_dep_lists.py",
         "third_party/devtools-frontend/src/scripts/build/build_inspector_overlay.py",
+        "third_party/devtools-frontend/src/scripts/build/typescript/ts_library.py",
         "third_party/inspector_protocol/check_protocol_compatibility.py",
         "third_party/inspector_protocol/code_generator.py",
         "third_party/inspector_protocol/concatenate_protocols.py",
@@ -75,9 +84,6 @@ def __step_config(ctx, step_config):
         "tools/grit/grit.py",
         "tools/grit/pak_util.py",
         "tools/grit/preprocess_if_expr.py",
-        "tools/json_schema_compiler/compiler.py",
-        "tools/json_schema_compiler/feature_compiler.py",
-        "tools/json_to_struct/json_to_struct.py",
         "tools/licenses/licenses.py",
         "tools/media_engagement_preload/make_dafsa.py",
         "tools/metrics/histograms/generate_expired_histograms_array.py",
@@ -119,6 +125,7 @@ def __step_config(ctx, step_config):
         "third_party/devtools-frontend/src/scripts/build/generate_html_entrypoint.js",
         "third_party/devtools-frontend/src/scripts/build/ninja/copy-file.js",
         "third_party/devtools-frontend/src/scripts/build/ninja/copy-files.js",
+        "third_party/devtools-frontend/src/scripts/build/ninja/generate-declaration.js",
         "third_party/devtools-frontend/src/scripts/build/ninja/generate-tsconfig.js",
         "third_party/devtools-frontend/src/scripts/build/ninja/minify-json-files.js",
         "third_party/devtools-frontend/src/scripts/component_docs/generate_docs.mjs",
