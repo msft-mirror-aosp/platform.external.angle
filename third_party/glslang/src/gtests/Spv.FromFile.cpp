@@ -866,6 +866,7 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.descriptorHeap.AtomicImage.comp",
         "spv.descriptorHeap.AtomicImage.error.comp",
         "spv.descriptorHeap.Buffer.comp",
+        "spv.descriptorHeap.BufferStruct.comp",
         "spv.descriptorHeap.Stride.comp",
         "spv.descriptorHeap.DebugPrintf.comp",
         "spv.descriptorHeap.HeapNotArray.error.comp",
@@ -874,6 +875,8 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.descriptorHeap.PushConstant.comp",
         "spv.tensorARM.descriptorHeap.comp",
         "spv.descriptorHeap.valid.frag",
+        "spv.descriptorHeap.heaps.frag",
+        "spv.descriptorHeap.nonuniform.frag",
         
         // SPV_KHR_abort
         "spv.shader.abort.comp",
@@ -897,6 +900,9 @@ INSTANTIATE_TEST_SUITE_P(
         "spv.coopmat2_constructor.comp",
         "spv.coopmat2_error.comp",
         "spv.coopmat2_tensor.comp",
+        "spv.coopmat2_decode_vector.comp",
+        "spv.coopmat2_decode_vector_b.comp",
+        "spv.coopmat2_decode_vector_error.comp",
         "spv.1.6.nontemporalimage.frag",
         "spv.noexplicitlayout.comp",
         "spv.floate4m3.comp",

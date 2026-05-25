@@ -19,6 +19,8 @@ def __step_config(ctx, step_config):
     # 3. If the build fails due to missing inputs on RBE (e.g., helper scripts or assets):
     #    - Fix this in the corresponding `BUILD.gn` (not in Siso star files) by adding the
     #      missing files to the `inputs` list of the action target.
+    #      If the missing inputs are imported Python scripts, consider using
+    #      `action_with_pydeps` instead of manually listing them in `inputs`.
     # 4. Re-build and verify the action succeeds remotely.
     python_scripts = [
         "base/win/embedded_i18n/create_string_rc.py",
@@ -27,11 +29,11 @@ def __step_config(ctx, step_config):
         "build/rust/gni_impl/rustc_print_cfg.py",
         "build/rust/gni_impl/write_rustflags.py",
         "chrome/test/chromedriver/embed_mobile_devices_in_cpp.py",
-        "components/autofill/core/browser/data_model/autofill_ai/transpile_entity_schema.py",
         "components/language/content/browser/ulp_language_code_locator/ulp_serialized_to_static_c.py",
         "components/optimization_guide/tools/gen_on_device_proto_descriptors.py",
+        # Requires dynamic globbing of hundreds of policy definition YAML files
+        # under components/policy/resources/templates/ directory.
         "components/policy/resources/policy_templates.py",
-        "components/policy/tools/template_writers/template_formatter.py",
         "components/resources/ssl/ssl_error_assistant/gen_ssl_error_assistant_proto.py",
         "components/safe_browsing/content/resources/gen_file_type_proto.py",
         "components/safe_browsing/content/resources/real_time_url_checks_allowlist/gen_real_time_url_allowlist_proto.py",
@@ -86,12 +88,13 @@ def __step_config(ctx, step_config):
         "tools/grit/preprocess_if_expr.py",
         "tools/licenses/licenses.py",
         "tools/media_engagement_preload/make_dafsa.py",
-        "tools/metrics/histograms/generate_expired_histograms_array.py",
+
+        # merge_xml.py relies on expand_owners.py, which
+        # executes dirmd (depot_tools) that queries local git repository
+        # metadata. This cannot run inside clean RBE sandboxes.
+        # TODO: Consider recoding the parsing in Python to sever the link to
+        # dirmd, as this dependency keeps causing various problems.
         "tools/metrics/histograms/merge_xml.py",
-        "tools/metrics/private_metrics/gen_private_metrics_builders.py",
-        "tools/metrics/structured/gen_events.py",
-        "tools/metrics/structured/gen_validator.py",
-        "tools/metrics/ukm/gen_builders.py",
         "tools/nocompile/wrapper.py",
         "tools/polymer/css_to_wrapper.py",
         "tools/polymer/html_to_wrapper.py",

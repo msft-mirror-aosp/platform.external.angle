@@ -1325,6 +1325,7 @@ namespace Spv
             CooperativeVectorTrainingNV = 5435,
             RayTracingClusterAccelerationStructureNV = 5437,
             TensorAddressingNV = 5439,
+            CooperativeMatrixDecodeVectorNV = 5447,
             SubgroupShuffleINTEL = 5568,
             SubgroupBufferBlockIOINTEL = 5569,
             SubgroupImageBlockIOINTEL = 5570,
@@ -1407,6 +1408,7 @@ namespace Spv
             AtomicFloat16AddEXT = 6095,
             DebugInfoModuleINTEL = 6114,
             BFloat16ConversionINTEL = 6115,
+            SplitBarrierEXT = 6141,
             SplitBarrierINTEL = 6141,
             ArithmeticFenceEXT = 6144,
             FPGAClusterAttributesV2ALTERA = 6150,
@@ -1632,6 +1634,7 @@ namespace Spv
         {
             TensorView = 0,
             DecodeFunc = 1,
+            DecodeVectorFunc = 2,
             Max = 0x7fffffff,
         }
 
@@ -1640,6 +1643,7 @@ namespace Spv
             MaskNone = 0,
             TensorView = 0x00000001,
             DecodeFunc = 0x00000002,
+            DecodeVectorFunc = 0x00000004,
         }
 
         [AllowDuplicates, CRepr] public enum TensorOperandsShift
@@ -2674,7 +2678,9 @@ namespace Spv
             OpCompositeConstructContinuedINTEL = 6096,
             OpConvertFToBF16INTEL = 6116,
             OpConvertBF16ToFINTEL = 6117,
+            OpControlBarrierArriveEXT = 6142,
             OpControlBarrierArriveINTEL = 6142,
+            OpControlBarrierWaitEXT = 6143,
             OpControlBarrierWaitINTEL = 6143,
             OpArithmeticFenceEXT = 6145,
             OpTaskSequenceCreateALTERA = 6163,
