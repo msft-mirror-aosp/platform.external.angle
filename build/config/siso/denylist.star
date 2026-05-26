@@ -14,8 +14,11 @@ def __step_config(ctx, step_config):
     #
     # How to remove a script from this list and enable remote execution:
     # 1. Remove the script path from `python_scripts` (or other lists below).
-    # 2. Run a remote build for the target using strict remote mode to check for missing inputs:
-    #    autoninja -C out/Default -strict_remote -config=default-remote <target>
+    # 2. Run a remote build in strict remote mode to check for missing inputs.
+    #    NOTE: By appending '^' to the script path (relative to the build directory,
+    #    typically starting with '../../'), you can build targets that use the script
+    #    as an input:
+    #    autoninja -C out/Default -strict_remote -config=default-remote ../../<script_path>^
     # 3. If the build fails due to missing inputs on RBE (e.g., helper scripts or assets):
     #    - Fix this in the corresponding `BUILD.gn` (not in Siso star files) by adding the
     #      missing files to the `inputs` list of the action target.
@@ -25,6 +28,8 @@ def __step_config(ctx, step_config):
     python_scripts = [
         "base/win/embedded_i18n/create_string_rc.py",
         "build/modules/unified/generate_system_modulemap.py",
+        # Reads .gclient_entries which is outside of the source tree.
+        "build/private_code_test/list_gclient_deps.py",
         "build/private_code_test/ninja_parser.py",
         "build/rust/gni_impl/rustc_print_cfg.py",
         "build/rust/gni_impl/write_rustflags.py",
@@ -41,7 +46,6 @@ def __step_config(ctx, step_config):
         "components/zucchini/fuzzers/generate_fuzzer_data.py",
         "mojo/public/tools/bindings/minify_with_terser.py",
         "remoting/tools/build/remoting_copy_locales.py",
-        "remoting/tools/build/remoting_localize.py",
         "testing/libfuzzer/fuzzers/generate_v8_inspector_fuzzer_corpus.py",
         "testing/libfuzzer/research/domatolpm/fuzzer_generator.py",
         "testing/libfuzzer/research/domatolpm/generator.py",
@@ -61,6 +65,7 @@ def __step_config(ctx, step_config):
         "third_party/dawn/generator/dawn_version_generator.py",
         "third_party/dawn/generator/opengl_loader_generator.py",
         "third_party/dawn/src/tint/cmd/bench/generate_benchmark_inputs.py",
+        "third_party/dawn/tools/run.py",
         "third_party/dawn/webgpu-cts/scripts/compile_src.py",
         "third_party/dawn/webgpu-cts/scripts/copy_files.py",
         "third_party/dawn/webgpu-cts/scripts/gen_ts_dep_lists.py",
@@ -86,8 +91,9 @@ def __step_config(ctx, step_config):
         "tools/grit/grit.py",
         "tools/grit/pak_util.py",
         "tools/grit/preprocess_if_expr.py",
+        "tools/json_schema_compiler/compiler.py",
+        "tools/json_schema_compiler/feature_compiler.py",
         "tools/licenses/licenses.py",
-        "tools/media_engagement_preload/make_dafsa.py",
 
         # merge_xml.py relies on expand_owners.py, which
         # executes dirmd (depot_tools) that queries local git repository
