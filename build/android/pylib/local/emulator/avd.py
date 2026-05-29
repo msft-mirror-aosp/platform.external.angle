@@ -8,11 +8,15 @@ import glob
 import json
 import logging
 import os
+import shutil
 import socket
 import stat
+import string
 import subprocess
+import tempfile
 import threading
 import time
+import zipfile
 
 from google.protobuf import text_format  # pylint: disable=import-error
 
@@ -176,6 +180,68 @@ def ProcessDebugTags(debug_tags_str, default_debug_tags=None):
   # The disabled tags, i.e. tags with prefix '-', should come later otherwise
   # the logging will not work properly.
   return sorted(tags, key=lambda t: (t.startswith('-'), t))
+
+
+def _ProcessSourceProps(source_prop_path):
+  """Process a given source.properties file.
+
+  It includes:
+   * Parsing the file source.properties
+   * Generating necessary props for the package.xml.template file
+   * Creating the package.xml file under the same directory.
+
+  Returns:
+    Package path as string, i.e. "system-images;<version>;<tag_id>;<abi>"
+  """
+  # Read and parse the source.properties file
+  logging.info('Reading source.properties file.')
+  source_props = {}
+  with open(source_prop_path, 'r') as f:
+    source_props = ini.load(f)
+
+  # These props are mandatory to form a valid image path.
+  api_level = source_props['AndroidVersion.ApiLevel']
+  tag_id = source_props['SystemImage.TagId']
+  abi = source_props['SystemImage.Abi']
+
+  # Rest props that need to be present in the package.xml.
+  codename = source_props.get('AndroidVersion.CodeName', '')
+  revision = source_props.get('Pkg.Revision', '1')
+  display_name = source_props.get('Pkg.Desc', '')
+  tag_display = source_props.get('SystemImage.TagDisplay', '')
+  abis = source_props.get('SystemImage.Abis', abi)
+
+  # package path mapping format: system-images;<version>;<tag_id>;<abi>
+  logging.info('Got codename %r, api_level %r', codename, api_level)
+  version_str = f'android-{codename if codename else api_level}'
+  package_path = f'system-images;{version_str};{tag_id};{abi}'
+  logging.info('Got package path %r', package_path)
+
+  # Load package.xml.template and generate package.xml
+  logging.info('Generating package.xml file.')
+  with open(os.path.join(os.path.dirname(__file__), 'package.xml.template'),
+            'r') as f:
+    template_content = f.read()
+  template = string.Template(template_content)
+  mappings = {
+      'package_path': package_path,
+      'api_level': api_level,
+      'codename': codename,
+      'tag_id': tag_id,
+      'tag_display': tag_display,
+      'abi': abi,
+      'abis': abis,
+      'revision': revision,
+      'display_name': display_name,
+  }
+  package_xml_content = template.safe_substitute(mappings)
+  # Write package.xml to the same directory where "source.properties" is.
+  package_xml_path = os.path.join(os.path.dirname(source_prop_path),
+                                  'package.xml')
+  with open(package_xml_path, 'w') as f:
+    f.write(package_xml_content)
+
+  return package_path
 
 
 class _AvdManagerAgent:
@@ -534,6 +600,10 @@ class AvdConfig:
     avd_settings = self.GetAvdSettings(avd_variant_name)
     logging.info('avd_settings: %r', avd_settings)
 
+    if self._config.HasField('raw_system_image_package'):
+      logging.info('Processing raw system image.')
+      self._ProcessRawSystemImage()
+
     logging.info('Installing required packages.')
     self._InstallCipdPackages(_PACKAGES_CREATION)
 
@@ -720,6 +790,73 @@ class AvdConfig:
         logging.info('Deleting AVD.')
         avd_manager.Delete(avd_name=self.avd_name)
 
+  def _ProcessRawSystemImage(self):
+    """Given a raw system image CIPD package, process it to make it ready for
+    emulator, which includes:
+      * Extract all files to a temp dir
+      * Create the package.xml file from source.properties file.
+      * Place the files to the correct path.
+    """
+    is_processed = False
+    dest_path = os.path.join(
+        COMMON_CIPD_ROOT,
+        self.GetDestPath(self._config.raw_system_image_package),
+    )
+    for root, _, files in os.walk(os.path.join(dest_path, 'system-images')):
+      if 'package.xml' in files:
+        logging.info('Skip as raw system image already processed at %r', root)
+        is_processed = True
+        break
+
+    if is_processed:
+      return
+
+    # The process steps include:
+    #  * Install the raw package (zip file) from CIPD and unzip to a temp dir
+    #  * Create the "package.xml" from the "source.properties" file
+    #  * Move all the content to the desired path.
+    self._InstallCipdPackages([self._config.raw_system_image_package])
+    zip_pattern = os.path.join(dest_path, 'sdk-repo-linux-system-images-*.zip')
+    zip_files = glob.glob(zip_pattern)
+    if not zip_files:
+      raise AvdException(f'Cannot find raw system image file {zip_pattern!r}')
+    image_file = zip_files[0]
+    with tempfile.TemporaryDirectory() as temp_dir:
+      logging.info('Extracting raw system image %r', image_file)
+      with zipfile.ZipFile(image_file, 'r') as z:
+        z.extractall(temp_dir)
+
+      # Locate the directory containing the extracted source.properties
+      source_properties_dir = None
+      for root, _, files in os.walk(temp_dir):
+        if 'source.properties' in files:
+          if source_properties_dir:
+            raise AvdException('Found multiple source.properties files.')
+          source_properties_dir = root
+      if not source_properties_dir:
+        raise AvdException(
+            'Failed to locate source.properties after extracting the zip.')
+
+      package_path = _ProcessSourceProps(
+          os.path.join(source_properties_dir, 'source.properties'))
+
+      system_image_path = os.path.join(self.emulator_sdk_root,
+                                       *package_path.split(';'))
+      logging.info('Moving system_image files to the final destination %r.',
+                   system_image_path)
+      # Clear destination path if it already exists, to ensure the shutil.move
+      # call below puts contents in the desired path.
+      if os.path.exists(system_image_path):
+        logging.info('The directory already exists. Cleaning it now.')
+        shutil.rmtree(system_image_path)
+      # Ensure that parent directory exists
+      parent_dir = os.path.dirname(system_image_path)
+      if not os.path.exists(parent_dir):
+        os.makedirs(parent_dir)
+      # Move processed contents to destination
+      shutil.move(source_properties_dir, system_image_path)
+      logging.info('Successfully processed raw system image.')
+
   def GetAvdSettings(self, avd_variant_name=None):
     # python generated codes are simplified since Protobuf v3.20.0 and cause
     # pylint error: https://github.com/protocolbuffers/protobuf/issues/9730
@@ -805,6 +942,7 @@ class AvdConfig:
     Artifacts includes:
      - CIPD packages specified in the avd config.
      - The local AVD created by `Create`, if present.
+     - Processed raw system image file.
 
     """
     # Delete any existing local AVD. This must occur before deleting CIPD
@@ -842,6 +980,17 @@ class AvdConfig:
         raise AvdException('Failed to uninstall CIPD packages: %s' % str(e),
                            command=ensure_cmd)
 
+    # Delete processed raw system image file
+    if self._config.HasField('raw_system_image_package'):
+      logging.info('Deleting processed raw system image.')
+      target_path = os.path.join(
+          COMMON_CIPD_ROOT,
+          self.GetDestPath(self._config.raw_system_image_package),
+          'system-images',
+      )
+      if os.path.exists(target_path):
+        shutil.rmtree(target_path)
+
   def Install(self):
     """Installs the requested CIPD packages and prepares them for use.
 
@@ -852,6 +1001,10 @@ class AvdConfig:
     Raises: AvdException on failure to install.
     """
     with measures.time_consumption('emulator', 'install', 'cipd_packages'):
+      if self._config.HasField('raw_system_image_package'):
+        logging.info('Processing raw system image.')
+        self._ProcessRawSystemImage()
+
       self._InstallCipdPackages(_PACKAGES_RUNTIME)
     self._MakeWriteable()
     self._UpdateConfigs()
