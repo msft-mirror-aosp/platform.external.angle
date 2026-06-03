@@ -1257,6 +1257,7 @@ cc_library_shared {
         "angle_program_version_id",
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
@@ -1440,6 +1441,7 @@ cc_library_shared {
         "angle_program_version_id",
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
@@ -1544,6 +1546,7 @@ cc_library_shared {
         "angle_program_version_id",
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
@@ -2128,6 +2131,21 @@ cc_genrule {
 }
 
 cc_genrule {
+    name: "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
+    srcs: [
+        "third_party/spirv-headers/src/include/spirv/unified1/extinst.arm.experimental-ml-operations.grammar.json",
+    ],
+    out: [
+        "ArmExperimentalMLOperations.h",
+    ],
+    tool_files: [
+        "third_party/spirv-tools/src/utils/generate_language_headers.py",
+    ],
+    cmd: "$(location) --extinst-grammar $(location third_party/spirv-headers/src/include/spirv/unified1/extinst.arm.experimental-ml-operations.grammar.json) --extinst-output-path $(location ArmExperimentalMLOperations.h)",
+    sdk_version: "current",
+}
+
+cc_genrule {
     name: "third_party_spirv_tools_src_spvtools_generators_inc",
     srcs: [
         "third_party/spirv-headers/src/include/spirv/spir-v.xml",
@@ -2145,6 +2163,7 @@ cc_genrule {
 cc_genrule {
     name: "third_party_spirv_tools_src_spvtools_core_tables",
     srcs: [
+        "third_party/spirv-headers/src/include/spirv/unified1/extinst.arm.experimental-ml-operations.grammar.json",
         "third_party/spirv-headers/src/include/spirv/unified1/extinst.debuginfo.grammar.json",
         "third_party/spirv-headers/src/include/spirv/unified1/extinst.glsl.std.450.grammar.json",
         "third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.clspvreflection.grammar.json",
@@ -2171,7 +2190,7 @@ cc_genrule {
         "third_party/spirv-tools/src/utils/Table/__init__.py",
         "third_party/spirv-tools/src/utils/ggt.py",
     ],
-    cmd: "$(location third_party/spirv-tools/src/utils/ggt.py) --spirv-core-grammar $(location third_party/spirv-headers/src/include/spirv/unified1/spirv.core.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.debuginfo.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.glsl.std.450.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.clspvreflection.grammar.json) --extinst=SHDEBUG100_,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.shader.debuginfo.100.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.vkspreflection.grammar.json) --extinst=CLDEBUG100_,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.opencl.debuginfo.100.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.opencl.std.100.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.spv-amd-gcn-shader.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.spv-amd-shader-ballot.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.spv-amd-shader-explicit-vertex-parameter.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.spv-amd-shader-trinary-minmax.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.graph.debuginfo.grammar.json) --core-tables-body-output $(location core_tables_body.inc) --core-tables-header-output $(location core_tables_header.inc)",
+    cmd: "$(location third_party/spirv-tools/src/utils/ggt.py) --spirv-core-grammar $(location third_party/spirv-headers/src/include/spirv/unified1/spirv.core.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.debuginfo.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.glsl.std.450.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.clspvreflection.grammar.json) --extinst=SHDEBUG100_,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.shader.debuginfo.100.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.vkspreflection.grammar.json) --extinst=CLDEBUG100_,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.opencl.debuginfo.100.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.opencl.std.100.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.spv-amd-gcn-shader.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.spv-amd-shader-ballot.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.spv-amd-shader-explicit-vertex-parameter.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.spv-amd-shader-trinary-minmax.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.nonsemantic.graph.debuginfo.grammar.json) --extinst=,$(location third_party/spirv-headers/src/include/spirv/unified1/extinst.arm.experimental-ml-operations.grammar.json) --core-tables-body-output $(location core_tables_body.inc) --core-tables-header-output $(location core_tables_header.inc)",
     sdk_version: "current",
 }
 
@@ -2216,6 +2235,7 @@ cc_library_static {
     generated_headers: [
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
@@ -2332,6 +2352,7 @@ cc_library_static {
     generated_headers: [
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
@@ -2896,6 +2917,7 @@ cc_library_static {
         "angle_program_version_id",
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
@@ -4927,6 +4949,7 @@ cc_defaults {
         "angle_program_version_id",
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
@@ -9587,6 +9610,7 @@ cc_defaults {
         "angle_program_version_id",
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
@@ -9769,6 +9793,7 @@ cc_library_shared {
         "angle_program_version_id",
         "third_party_spirv_tools_src_spvtools_core_tables",
         "third_party_spirv_tools_src_spvtools_generators_inc",
+        "third_party_spirv_tools_src_spvtools_language_header_armexperimentalmloperations",
         "third_party_spirv_tools_src_spvtools_language_header_cldebuginfo100",
         "third_party_spirv_tools_src_spvtools_language_header_debuginfo",
         "third_party_spirv_tools_src_spvtools_language_header_graphdebuginfo",
