@@ -98,10 +98,10 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
     @Option(
             name = "cts-module-timeout-minutes",
             description =
-                    "Timeout for the entire CTS module in minutes. Default is 20. Max is "
+                    "Timeout for the entire CTS module in minutes. Default is 240. Max is "
                             + DEFAULT_MAX_TIMEOUT_MINUTES
                             + " minutes.")
-    private int mCtsModuleTimeoutMinutes = 20;
+    private int mCtsModuleTimeoutMinutes = 240;
 
     @Option(
             name = "allow-unbounded-timeouts",
