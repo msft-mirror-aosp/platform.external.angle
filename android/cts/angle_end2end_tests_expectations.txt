@@ -1041,7 +1041,6 @@
 469148611 VULKAN : FramebufferFetchES31.SingleSampledMultiSampledMixedTest_ARM/ES3_1_Vulkan = PASS
 469148611 VULKAN : FramebufferFetchES31.StartWithMaskedClear/ES3_1_Vulkan = PASS
 469148611 VULKAN : FramebufferFetchES31.StartWithScissoredClear/ES3_1_Vulkan = PASS
-469148611 VULKAN : FramebufferFetchES31.SwitchWithAndWithoutFramebufferFetchPrograms/ES3_1_Vulkan = PASS
 469148611 VULKAN : FramebufferFetchES31.UniformUsageCombinations/ES3_1_Vulkan = PASS
 469148611 VULKAN : FramebufferFetchES31.WriteOnlyInOutVariable/ES3_1_Vulkan = PASS
 469148611 VULKAN : FramebufferFetchES31.WriteOnlyInOutVariableConditional/ES3_1_Vulkan = PASS
@@ -4420,7 +4419,6 @@
 469148611 VULKAN : VulkanPerformanceCounterTest.ScissorDoesNotBreakRenderPass/ES3_Vulkan = PASS
 469148611 VULKAN : VulkanPerformanceCounterTest.ScissoredClearDoesNotBreakRenderPass/ES3_Vulkan = PASS
 469148611 VULKAN : VulkanPerformanceCounterTest.Source2DAndRepeatedlyRespecifyTarget2DWithSameParameter/ES3_Vulkan = PASS
-469148611 VULKAN : VulkanPerformanceCounterTest.SubmittingOutsideCommandBufferDoesNotBreakRenderPass/ES3_Vulkan = PASS
 469148611 VULKAN : VulkanPerformanceCounterTest.SwapShouldInvalidateDepthAfterClear/ES3_Vulkan = PASS
 469148611 VULKAN : VulkanPerformanceCounterTest.SwapShouldInvalidateDepthStencil/ES3_Vulkan = PASS
 469148611 VULKAN : VulkanPerformanceCounterTest.SwitchToReadOnlyDepthStencilLeavesOtherAspectsOptimal/ES3_Vulkan = PASS
