@@ -2441,7 +2441,6 @@
 469148611 VULKAN : LinkAndRelinkTestES31.ReattachShadersWhileParallelLinking/ES3_1_Vulkan = PASS
 469148611 VULKAN : LinkAndRelinkTestES31.RelinkProgramSucceedsFromComputeToRendering/ES3_1_Vulkan = PASS
 469148611 VULKAN : LinkAndRelinkTestES31.RelinkProgramSucceedsFromRenderingToCompute/ES3_1_Vulkan = PASS
-469148611 VULKAN : LinkAndRelinkTestES31.SuccessfulLinkThenFailingRelink2/ES3_1_Vulkan = PASS
 469148611 VULKAN : LinkAndRelinkTestES31.SuccessfulLinkThenFailingRelinkWithPPO/ES3_1_Vulkan = PASS
 469148611 VULKAN : MaskedScissoredClearTest.Test/ES2_Vulkan = PASS
 469148611 VULKAN : MaskedScissoredClearTest.Test/ES3_Vulkan = PASS
