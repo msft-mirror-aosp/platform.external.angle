@@ -6,12 +6,17 @@
 
 // Texture.cpp: Implements the gl::Texture class. [OpenGL ES 2.0.24] section 3.7 page 63.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "libANGLE/Texture.h"
 
 #include "common/mathutil.h"
 #include "common/utilities.h"
 #include "libANGLE/Config.h"
 #include "libANGLE/Context.h"
+#include "libANGLE/ErrorStrings.h"
 #include "libANGLE/Image.h"
 #include "libANGLE/State.h"
 #include "libANGLE/Surface.h"
@@ -180,14 +185,7 @@ GLuint TextureState::getEffectiveMaxLevel() const
         clampedMaxLevel        = std::min(clampedMaxLevel, mImmutableLevels - 1);
         return clampedMaxLevel;
     }
-    if (IsMipmapSupported(mType) && IsMipmapFiltered(mSamplerState.getMinFilter()))
-    {
-        return mMaxLevel;
-    }
-    else
-    {
-        return std::max(mMaxLevel, mBaseLevel);
-    }
+    return std::max(mMaxLevel, mBaseLevel);
 }
 
 GLuint TextureState::getMipmapMaxLevel() const
@@ -524,7 +522,11 @@ bool TextureState::computeMipmapCompleteness() const
 {
     const GLuint maxLevel  = getMipmapMaxLevel();
     const GLuint baseLevel = getEffectiveBaseLevel();
-    if (baseLevel > maxLevel)
+    // Max level is always clamped to base level in the helpers.  For completeness check, ensure
+    // that the real max level is not below base level.
+    ASSERT(maxLevel >= baseLevel);
+    if (!mImmutableFormat && IsMipmapSupported(mType) &&
+        IsMipmapFiltered(mSamplerState.getMinFilter()) && mMaxLevel < baseLevel)
     {
         return false;
     }
@@ -622,16 +624,20 @@ GLuint TextureState::getEnabledLevelCount() const
     GLuint levelCount      = 0;
     const GLuint baseLevel = getEffectiveBaseLevel();
     GLuint maxLevel        = getMipmapMaxLevel();
+    ASSERT(maxLevel >= baseLevel);
+
+    // Note: for cube textures, we only check the first face.
+    TextureTarget target         = TextureTypeToTarget(mType, 0);
+    const Format &expectedFormat = mImageDescs[GetImageDescIndex(target, baseLevel)].format;
 
     // The mip chain will have either one or more sequential levels, or max levels,
     // but not a sparse one.
     Optional<Extents> expectedSize;
     for (size_t enabledLevel = baseLevel; enabledLevel <= maxLevel; ++enabledLevel, ++levelCount)
     {
-        // Note: for cube textures, we only check the first face.
-        TextureTarget target     = TextureTypeToTarget(mType, 0);
-        size_t descIndex         = GetImageDescIndex(target, enabledLevel);
-        const Extents &levelSize = mImageDescs[descIndex].size;
+        size_t descIndex          = GetImageDescIndex(target, enabledLevel);
+        const Extents &levelSize  = mImageDescs[descIndex].size;
+        const Format &levelFormat = mImageDescs[descIndex].format;
 
         if (levelSize.empty())
         {
@@ -652,6 +658,14 @@ GLuint TextureState::getEnabledLevelCount() const
             {
                 break;
             }
+        }
+        // If the texture is bound without mipmap filtering, the max level could be incompatible
+        // with the base level while respecifying image storage. In this case, we check the sized
+        // internal format for the compatibility and enable only the effective level when it has
+        // changed compared to the previous image.
+        if (!Format::SameSized(expectedFormat, levelFormat))
+        {
+            break;
         }
         expectedSize = levelSize;
     }
@@ -852,6 +866,11 @@ void Texture::onDestroy(const Context *context)
 
     mState.mBuffer.set(context, nullptr, 0, 0);
 
+    if (context && context->retainIdUntilObjectDestroyed())
+    {
+        context->onTextureDestroy(this);
+    }
+
     if (mTexture)
     {
         mTexture->onDestroy(context);
@@ -972,7 +991,9 @@ GLenum Texture::getWrapS() const
 void Texture::setWrapT(const Context *context, GLenum wrapT)
 {
     if (mState.mSamplerState.getWrapT() == wrapT)
+    {
         return;
+    }
     if (mState.mSamplerState.setWrapT(wrapT))
     {
         signalDirtyState(DIRTY_BIT_WRAP_T);
@@ -1034,6 +1055,19 @@ void Texture::setMaxLod(const Context *context, GLfloat maxLod)
 GLfloat Texture::getMaxLod() const
 {
     return mState.mSamplerState.getMaxLod();
+}
+
+void Texture::setLodBias(const Context *context, GLfloat lodBias)
+{
+    if (mState.mSamplerState.setLodBias(lodBias))
+    {
+        signalDirtyState(DIRTY_BIT_LOD_BIAS_QCOM);
+    }
+}
+
+GLfloat Texture::getLodBias() const
+{
+    return mState.mSamplerState.getLodBias();
 }
 
 void Texture::setCompareMode(const Context *context, GLenum compareMode)
@@ -1349,7 +1383,15 @@ GLint Texture::getLevelMemorySize(TextureTarget target, GLint level) const
 
 void Texture::signalDirtyStorage(InitState initState)
 {
-    mState.mInitState = initState;
+    // If initState is InitState::Initialized, some subresource is initialized.  Instead of
+    // checking all the subresources to update mState.mInitState appropriately, leave it be until
+    // ensureInitialized() syncs it if needed.
+    //
+    // If initState is InitState::MayNeedInit, then the texture definitely needs initialization.
+    if (initState == InitState::MayNeedInit)
+    {
+        mState.mInitState = InitState::MayNeedInit;
+    }
     invalidateCompletenessCache();
     mState.mCachedSamplerFormatValid = false;
     onStateChange(angle::SubjectMessage::SubjectChanged);
@@ -1618,6 +1660,9 @@ angle::Result Texture::copyRenderbufferSubData(Context *context,
                                                 dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight,
                                                 srcDepth));
 
+    // Incorrect: must set initialized only if the entire subresource is covered, and only for the
+    // corresponding ImageDesc.  Image must be initialized before copy if not writing to entire
+    // subresource.  http://anglebug.com/505317123
     signalDirtyStorage(InitState::Initialized);
 
     return angle::Result::Continue;
@@ -1641,6 +1686,9 @@ angle::Result Texture::copyTextureSubData(Context *context,
                                            dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight,
                                            srcDepth));
 
+    // Incorrect: must set initialized only if the entire subresource is covered, and only for the
+    // corresponding ImageDesc.  Image must be initialized before copy if not writing to entire
+    // subresource.  http://anglebug.com/505317123
     signalDirtyStorage(InitState::Initialized);
 
     return angle::Result::Continue;
@@ -1770,36 +1818,6 @@ angle::Result Texture::setStorage(Context *context,
     return angle::Result::Continue;
 }
 
-angle::Result Texture::setImageExternal(Context *context,
-                                        TextureTarget target,
-                                        GLint level,
-                                        GLenum internalFormat,
-                                        const Extents &size,
-                                        GLenum format,
-                                        GLenum type)
-{
-    ASSERT(TextureTargetToType(target) == mState.mType);
-
-    // Release from previous calls to eglBindTexImage, to avoid calling the Impl after
-    ANGLE_TRY(releaseTexImageInternal(context));
-
-    egl::RefCountObjectReleaser<egl::Image> releaseImage;
-    ANGLE_TRY(orphanImages(context, &releaseImage));
-
-    ImageIndex index = ImageIndex::MakeFromTarget(target, level, size.depth);
-
-    ANGLE_TRY(mTexture->setImageExternal(context, index, internalFormat, size, format, type));
-
-    InitState initState = InitState::Initialized;
-    mState.setImageDesc(target, level, ImageDesc(size, Format(internalFormat, type), initState));
-
-    ANGLE_TRY(handleMipmapGenerationHint(context, level));
-
-    signalDirtyStorage(initState);
-
-    return angle::Result::Continue;
-}
-
 angle::Result Texture::setStorageMultisample(Context *context,
                                              TextureType type,
                                              GLsizei samplesIn,
@@ -1817,7 +1835,7 @@ angle::Result Texture::setStorageMultisample(Context *context,
 
     // Potentially adjust "samples" to a supported value
     const TextureCaps &formatCaps = context->getTextureCaps().get(internalFormat);
-    GLsizei samples               = formatCaps.getNearestSamples(samplesIn);
+    GLsizei samples               = formatCaps.sampleCounts.getNearestSamples(samplesIn);
 
     mState.mImmutableFormat = true;
     mState.mImmutableLevels = static_cast<GLuint>(1);
@@ -1857,8 +1875,8 @@ angle::Result Texture::setStorageExternalMemory(Context *context,
                                                  imageCreateInfoPNext));
 
     mState.mIsExternalMemoryTexture = true;
-    mState.mImmutableFormat = true;
-    mState.mImmutableLevels = static_cast<GLuint>(levels);
+    mState.mImmutableFormat         = true;
+    mState.mImmutableLevels         = static_cast<GLuint>(levels);
     mState.clearImageDescs();
     mState.setImageDescChain(0, static_cast<GLuint>(levels - 1), size, Format(internalFormat),
                              InitState::Initialized);
@@ -1959,24 +1977,6 @@ angle::Result Texture::generateMipmap(Context *context)
     if (baseImageInfo.size.empty())
     {
         return angle::Result::Continue;
-    }
-
-    // Clear the base image(s) immediately if needed
-    if (context->isRobustResourceInitEnabled())
-    {
-        ImageIndexIterator it =
-            ImageIndexIterator::MakeGeneric(mState.mType, baseLevel, baseLevel + 1,
-                                            ImageIndex::kEntireLevel, ImageIndex::kEntireLevel);
-        while (it.hasNext())
-        {
-            const ImageIndex index = it.next();
-            const ImageDesc &desc  = mState.getImageDesc(index.getTarget(), index.getLevelIndex());
-
-            if (desc.initState == InitState::MayNeedInit)
-            {
-                ANGLE_TRY(initializeContents(context, GL_NONE, index));
-            }
-        }
     }
 
     ANGLE_TRY(syncState(context, Command::GenerateMipmap));
@@ -2428,17 +2428,12 @@ GLuint Texture::getId() const
     return id().value;
 }
 
-GLuint Texture::getNativeID() const
-{
-    return mTexture->getNativeID();
-}
-
 angle::Result Texture::syncState(const Context *context, Command source)
 {
     ASSERT(hasAnyDirtyBit() || source == Command::GenerateMipmap);
+    ANGLE_TRY(ensureInitialized(context));
     ANGLE_TRY(mTexture->syncState(context, mDirtyBits, source));
     mDirtyBits.reset();
-    mState.mInitState = InitState::Initialized;
     return angle::Result::Continue;
 }
 
@@ -2473,6 +2468,50 @@ bool Texture::isSamplerCompleteForCopyImage(const Context *context,
         optionalSampler ? optionalSampler->getSamplerState() : mState.mSamplerState;
     const gl::State &contextState = context->getState();
     return mState.computeSamplerCompletenessForCopyImage(samplerState, contextState);
+}
+
+bool Texture::isFramebufferAttachmentComplete(GLuint attachmentMipLevel, const char **error) const
+{
+    if (getImmutableFormat())
+    {
+        return true;
+    }
+
+    if (mState.mType == TextureType::CubeMap && !mState.isCubeComplete())
+    {
+        *error = err::kFramebufferIncompleteAttachmentNotCubeComplete;
+        return false;
+    }
+
+    // From the ES 3.0 spec, pg 213:
+    // If the value of FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE is TEXTURE and the value of
+    // FRAMEBUFFER_ATTACHMENT_OBJECT_NAME does not name an immutable-format texture,
+    // then the value of FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL must be in the
+    // range[levelbase, q], where levelbase is the value of TEXTURE_BASE_LEVEL and q is
+    // the effective maximum texture level defined in the Mipmapping discussion of
+    // section 3.8.10.4.
+    // The above condition works only if FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL is not
+    // the same as levelbase.
+    if (attachmentMipLevel != mState.mBaseLevel &&
+        (attachmentMipLevel < mState.mBaseLevel || attachmentMipLevel > mState.getMipmapMaxLevel()))
+    {
+        *error = err::kFramebufferIncompleteAttachmentLevelOutOfBaseMaxLevelRange;
+        return false;
+    }
+
+    // Form the ES 3.0 spec, pg 213/214:
+    // If the value of FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE is TEXTURE and the value of
+    // FRAMEBUFFER_ATTACHMENT_OBJECT_NAME does not name an immutable-format texture and
+    // the value of FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL is not levelbase, then the
+    // texture must be mipmap complete, and if FRAMEBUFFER_ATTACHMENT_OBJECT_NAME names
+    // a cubemap texture, the texture must also be cube complete.
+    if (attachmentMipLevel != mState.mBaseLevel && !isMipmapComplete())
+    {
+        *error = err::kFramebufferIncompleteAttachmentLevelNotBaseLevelForIncompleteMipTexture;
+        return false;
+    }
+
+    return true;
 }
 
 Texture::SamplerCompletenessCache::SamplerCompletenessCache()
@@ -2633,16 +2672,6 @@ void Texture::onSubjectStateChange(angle::SubjectIndex index, angle::SubjectMess
 {
     switch (message)
     {
-        case angle::SubjectMessage::ContentsChanged:
-            if (index != kBufferSubjectIndex)
-            {
-                // ContentsChange originates from TextureStorage11::resolveAndReleaseTexture
-                // which resolves the underlying multisampled texture if it exists and so
-                // Texture will signal dirty storage to invalidate its own cache and the
-                // attached framebuffer's cache.
-                signalDirtyStorage(InitState::Initialized);
-            }
-            break;
         case angle::SubjectMessage::DirtyBitsFlagged:
             signalDirtyState(DIRTY_BIT_IMPLEMENTATION);
 
@@ -2699,10 +2728,6 @@ void Texture::onSubjectStateChange(angle::SubjectIndex index, angle::SubjectMess
             }
         }
         break;
-        case angle::SubjectMessage::InitializationComplete:
-            ASSERT(index == rx::kTextureImageImplObserverMessageIndex);
-            setInitState(InitState::Initialized);
-            break;
         case angle::SubjectMessage::InternalMemoryAllocationChanged:
             // Need to mark the texture dirty to give the back end a chance to handle the new
             // buffer. For example, the Vulkan back end needs to create a new buffer view that
@@ -2726,9 +2751,9 @@ void Texture::onBindToMSRTTFramebuffer()
 {
     if (!mState.mHasBeenBoundToMSRTTFramebuffer)
     {
-        mDirtyBits.set(DIRTY_BIT_BOUND_TO_MSRTT_FRAMEBUFFER);
-        mState.mHasBeenBoundToMSRTTFramebuffer = true;
+        onStateChange(angle::SubjectMessage::SubjectChanged);
     }
+    mState.mHasBeenBoundToMSRTTFramebuffer = true;
 }
 
 GLenum Texture::getImplementationColorReadFormat(const Context *context) const
@@ -2782,6 +2807,7 @@ void Texture::onBindAsImageTexture()
     {
         mDirtyBits.set(DIRTY_BIT_BOUND_AS_IMAGE);
         mState.mHasBeenBoundAsImage = true;
+        onStateChange(angle::SubjectMessage::SubjectChanged);
     }
 }
 

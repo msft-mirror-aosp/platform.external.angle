@@ -7,6 +7,10 @@
 //   Tests the correctness of eglImage with native Metal texture extensions.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "test_utils/ANGLETest.h"
 
 #include "common/mathutil.h"
@@ -1222,11 +1226,13 @@ TEST_P(ImageClearTestMetal, ClearUnsizedRGBAF16)
 
 TEST_P(ImageClearTestMetal, ClearUnsizedR16)
 {
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_texture_norm16"));
     RunUnsizedClearTest(MTLPixelFormatR16Unorm);
 }
 
 TEST_P(ImageClearTestMetal, ClearUnsizedRG16)
 {
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_texture_norm16"));
     RunUnsizedClearTest(MTLPixelFormatRG16Unorm);
 }
 

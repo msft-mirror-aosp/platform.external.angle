@@ -4,6 +4,10 @@
 // found in the LICENSE file.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 //
 // Build the intermediate representation.
 //
@@ -113,22 +117,24 @@ angle::Matrix<float> GetMatrix(const TConstantUnion *paramArray,
                                const unsigned int cols)
 {
     std::vector<float> elements;
+    elements.reserve(rows * cols);
     for (size_t i = 0; i < rows * cols; i++)
         elements.push_back(paramArray[i].getFConst());
     // Transpose is used since the Matrix constructor expects arguments in row-major order,
     // whereas the paramArray is in column-major order. Rows/cols parameters are also flipped below
     // so that the created matrix will have the expected dimensions after the transpose.
-    return angle::Matrix<float>(elements, cols, rows).transpose();
+    return angle::Matrix<float>(std::move(elements), cols, rows).transpose();
 }
 
 angle::Matrix<float> GetMatrix(const TConstantUnion *paramArray, const unsigned int size)
 {
     std::vector<float> elements;
+    elements.reserve(size * size);
     for (size_t i = 0; i < size * size; i++)
         elements.push_back(paramArray[i].getFConst());
     // Transpose is used since the Matrix constructor expects arguments in row-major order,
     // whereas the paramArray is in column-major order.
-    return angle::Matrix<float>(elements, size).transpose();
+    return angle::Matrix<float>(std::move(elements), size).transpose();
 }
 
 void SetUnionArrayFromMatrix(const angle::Matrix<float> &m, TConstantUnion *resultArray)
@@ -136,7 +142,7 @@ void SetUnionArrayFromMatrix(const angle::Matrix<float> &m, TConstantUnion *resu
     // Transpose is used since the input Matrix is in row-major order,
     // whereas the actual result should be in column-major order.
     angle::Matrix<float> result       = m.transpose();
-    std::vector<float> resultElements = result.elements();
+    angle::Span<const float> resultElements = result.elements();
     for (size_t i = 0; i < resultElements.size(); i++)
         resultArray[i].setFConst(resultElements[i]);
 }
@@ -450,6 +456,11 @@ TIntermBlock::TIntermBlock(std::initializer_list<TIntermNode *> stmts)
     {
         appendStatement(stmt);
     }
+}
+
+TIntermBlock::TIntermBlock(TIntermSequence &&stmts) : mStatements(std::move(stmts))
+{
+    mIsTreeRoot = false;
 }
 
 size_t TIntermBlock::getChildCount() const
@@ -865,7 +876,11 @@ const TConstantUnion *TIntermAggregate::getConstantValue() const
     if (isArray())
     {
         size_t elementSize = mArguments.front()->getAsTyped()->getType().getObjectSize();
-        constArray         = new TConstantUnion[elementSize * getOutermostArraySize()];
+        // Overflow should never happen due to parser validation, but hardened here just in case.
+        // http://crbug.com/498400132
+        angle::base::CheckedNumeric<size_t> checkedArraySize = elementSize;
+        checkedArraySize *= getOutermostArraySize();
+        constArray = new TConstantUnion[checkedArraySize.ValueOrDie()];
 
         size_t elementOffset = 0u;
         for (TIntermNode *constructorArg : mArguments)
@@ -999,6 +1014,22 @@ bool TIntermAggregate::hasSideEffects() const
         {
             return true;
         }
+    }
+    return false;
+}
+
+bool TIntermAggregate::isSafeToExecuteInShortCircuit() const
+{
+    if (mOp == EOpConstruct)
+    {
+        for (TIntermNode *component : mArguments)
+        {
+            if (!component->isSafeToExecuteInShortCircuit())
+            {
+                return false;
+            }
+        }
+        return true;
     }
     return false;
 }
@@ -1283,6 +1314,17 @@ bool TIntermOperator::isFunctionCall() const
     }
 }
 
+bool TIntermOperator::isShortCircuitNeeded() const
+{
+    if (mOp != EOpLogicalAnd && mOp != EOpLogicalOr)
+    {
+        return false;
+    }
+
+    ASSERT(getChildCount() == 2);
+    return !getChildNode(1)->isSafeToExecuteInShortCircuit();
+}
+
 TOperator TIntermBinary::GetMulOpBasedOnOperands(const TType &left, const TType &right)
 {
     if (left.isMatrix())
@@ -1464,7 +1506,7 @@ void TIntermUnary::promote()
 TPrecision TIntermUnary::derivePrecision() const
 {
     // Unary operators generally derive their precision from their operand, except for a few
-    // built-ins where this is overriden.
+    // built-ins where this is overridden.
     switch (mOp)
     {
         case EOpArrayLength:
@@ -1759,6 +1801,11 @@ void TIntermSwizzle::setHasFoldedDuplicateOffsets(bool hasFoldedDuplicateOffsets
 bool TIntermSwizzle::offsetsMatch(uint32_t offset) const
 {
     return mSwizzleOffsets.size() == 1 && mSwizzleOffsets[0] == offset;
+}
+
+bool TIntermSwizzle::isSafeToExecuteInShortCircuit() const
+{
+    return mOperand->isSafeToExecuteInShortCircuit();
 }
 
 ImmutableString TIntermSwizzle::getOffsetsAsXYZW() const
@@ -2304,6 +2351,12 @@ const ImmutableString &TIntermBinary::getIndexStructFieldName() const
     const int index             = mRight->getAsConstantUnion()->getIConst(0);
 
     return structure->fields()[index]->name();
+}
+
+bool TIntermBinary::isSafeToExecuteInShortCircuit() const
+{
+    return (mOp == EOpIndexDirectInterfaceBlock || mOp == EOpIndexDirectStruct) &&
+           mLeft->isSafeToExecuteInShortCircuit();
 }
 
 TIntermTyped *TIntermUnary::fold(TDiagnostics *diagnostics)
@@ -4226,7 +4279,7 @@ TConstantUnion *TIntermConstantUnion::FoldAggregateBuiltIn(TIntermAggregate *agg
 // TIntermPreprocessorDirective implementation.
 TIntermPreprocessorDirective::TIntermPreprocessorDirective(PreprocessorDirective directive,
                                                            ImmutableString command)
-    : mDirective(directive), mCommand(std::move(command))
+    : mDirective(directive), mCommand(command)
 {}
 
 TIntermPreprocessorDirective::TIntermPreprocessorDirective(const TIntermPreprocessorDirective &node)

@@ -7,6 +7,10 @@
 // angle_test_instantiate.cpp: Adds support for filtering parameterized
 // tests by platform, so we skip unsupported configs.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_libc_calls
+#endif
+
 #include "test_utils/angle_test_instantiate.h"
 
 #include <algorithm>
@@ -260,7 +264,7 @@ bool IsOzone()
     // for desktop Linux when USE_OZONE && USE_X11 are both defined results in incorrect tests'
     // expectations. We should also rework them and make IsOzone less vague.
     //
-    // TODO(crbug.com/angleproject/4977): make it possible to switch between X11 and Wayland on
+    // TODO(https://anglebug.com/42263550): make it possible to switch between X11 and Wayland on
     // Ozone/Linux builds. Probably, it's possible to identify the WAYLAND backend by checking
     // the WAYLAND_DISPLAY or XDG_SESSION_TYPE env vars. And also make the IsOzone method less
     // vague (read the comment above).
@@ -340,6 +344,11 @@ bool IsIntelUHD630Mobile()
 bool IsAMD()
 {
     return HasSystemVendorID(kVendorID_AMD);
+}
+
+bool IsSamsung()
+{
+    return HasSystemVendorID(kVendorID_Samsung);
 }
 
 bool IsAppleGPU()

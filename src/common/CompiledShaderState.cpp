@@ -8,11 +8,16 @@
 //   shader variables.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "common/CompiledShaderState.h"
 
 #include <cstring>
 
 #include "common/BinaryStream.h"
+#include "common/span.h"
 #include "common/utilities.h"
 
 namespace gl
@@ -149,7 +154,6 @@ void WriteShInterfaceBlock(gl::BinaryOutputStream *stream, const sh::InterfaceBl
     stream->writeString(block.instanceName);
     stream->writeInt(block.arraySize);
     stream->writeEnum(block.layout);
-    stream->writeBool(block.isRowMajorLayout);
     stream->writeInt(block.binding);
     stream->writeBool(block.staticUse);
     stream->writeBool(block.active);
@@ -170,7 +174,6 @@ void LoadShInterfaceBlock(gl::BinaryInputStream *stream, sh::InterfaceBlock *blo
     block->instanceName     = stream->readString();
     block->arraySize        = stream->readInt<unsigned int>();
     block->layout           = stream->readEnum<sh::BlockLayoutType>();
-    block->isRowMajorLayout = stream->readBool();
     block->binding          = stream->readInt<int>();
     block->staticUse        = stream->readBool();
     block->active           = stream->readBool();
@@ -237,6 +240,7 @@ std::string JoinShaderSources(GLsizei count, const char *const *string, const GL
 CompiledShaderState::CompiledShaderState(gl::ShaderType type)
     : shaderType(type),
       shaderVersion(100),
+      translatedSource(std::make_shared<std::string>()),
       numViews(-1),
       geometryShaderInputPrimitiveType(gl::PrimitiveMode::Triangles),
       geometryShaderOutputPrimitiveType(gl::PrimitiveMode::Triangles),
@@ -253,8 +257,13 @@ CompiledShaderState::CompiledShaderState(gl::ShaderType type)
 
 CompiledShaderState::~CompiledShaderState() {}
 
+void CompiledShaderState::buildPassthroughCompiledShaderState(
+    std::shared_ptr<const std::string> inputShaderSource)
+{
+    translatedSource = inputShaderSource;
+}
+
 void CompiledShaderState::buildCompiledShaderState(const ShHandle compilerHandle,
-                                                   const std::string &inputShaderSource,
                                                    ShShaderOutput outputType)
 {
     switch (outputType)
@@ -262,11 +271,8 @@ void CompiledShaderState::buildCompiledShaderState(const ShHandle compilerHandle
         case SH_SPIRV_VULKAN_OUTPUT:
             compiledBinary = sh::GetObjectBinaryBlob(compilerHandle);
             break;
-        case SH_NULL_OUTPUT:
-            translatedSource = inputShaderSource;
-            break;
         default:
-            translatedSource = sh::GetObjectCode(compilerHandle);
+            translatedSource = std::make_shared<std::string>(sh::GetObjectCode(compilerHandle));
             break;
     }
 
@@ -277,7 +283,6 @@ void CompiledShaderState::buildCompiledShaderState(const ShHandle compilerHandle
     uniformBlocks       = GetShaderVariables(sh::GetUniformBlocks(compilerHandle));
     shaderStorageBlocks = GetShaderVariables(sh::GetShaderStorageBlocks(compilerHandle));
     metadataFlags       = sh::CompilerMetadataFlags(sh::GetMetadataFlags(compilerHandle));
-    specConstUsageBits  = SpecConstUsageBits(sh::GetShaderSpecConstUsageBits(compilerHandle));
 
     switch (shaderType)
     {
@@ -307,7 +312,7 @@ void CompiledShaderState::buildCompiledShaderState(const ShHandle compilerHandle
                 GetActiveShaderVariables(sh::GetOutputVariables(compilerHandle));
             advancedBlendEquations =
                 gl::BlendEquationBitSet(sh::GetAdvancedBlendEquations(compilerHandle));
-            pixelLocalStorageFormats = *sh::GetPixelLocalStorageFormats(compilerHandle);
+            pixelLocalStorageLayouts = *sh::GetPixelLocalStorageLayouts(compilerHandle);
             break;
         }
         case gl::ShaderType::Geometry:
@@ -390,7 +395,6 @@ void CompiledShaderState::serialize(gl::BinaryOutputStream &stream) const
     }
 
     stream.writeInt(metadataFlags.bits());
-    stream.writeInt(specConstUsageBits.bits());
 
     switch (shaderType)
     {
@@ -445,9 +449,8 @@ void CompiledShaderState::serialize(gl::BinaryOutputStream &stream) const
                 WriteShaderVar(&stream, shaderVariable);
             }
             stream.writeInt(advancedBlendEquations.bits());
-            stream.writeInt<size_t>(pixelLocalStorageFormats.size());
-            stream.writeBytes(reinterpret_cast<const uint8_t *>(pixelLocalStorageFormats.data()),
-                              pixelLocalStorageFormats.size());
+            stream.writeInt<size_t>(pixelLocalStorageLayouts.size());
+            stream.writeBytes(angle::as_byte_span(pixelLocalStorageLayouts));
             break;
         }
         case gl::ShaderType::Geometry:
@@ -465,11 +468,11 @@ void CompiledShaderState::serialize(gl::BinaryOutputStream &stream) const
 
             {
                 unsigned char value = static_cast<unsigned char>(geometryShaderInputPrimitiveType);
-                stream.writeBytes(&value, 1);
+                stream.writeBytes(angle::byte_span_from_ref(value));
             }
             {
                 unsigned char value = static_cast<unsigned char>(geometryShaderOutputPrimitiveType);
-                stream.writeBytes(&value, 1);
+                stream.writeBytes(angle::byte_span_from_ref(value));
             }
             {
                 int value = static_cast<int>(geometryShaderMaxVertices);
@@ -526,7 +529,7 @@ void CompiledShaderState::serialize(gl::BinaryOutputStream &stream) const
             UNREACHABLE();
     }
 
-    stream.writeString(translatedSource);
+    stream.writeString(*translatedSource);
     stream.writeVector(compiledBinary);
 }
 
@@ -557,7 +560,6 @@ void CompiledShaderState::deserialize(gl::BinaryInputStream &stream)
     }
 
     metadataFlags      = sh::CompilerMetadataFlags(stream.readInt<uint32_t>());
-    specConstUsageBits = SpecConstUsageBits(stream.readInt<uint32_t>());
 
     switch (shaderType)
     {
@@ -620,9 +622,8 @@ void CompiledShaderState::deserialize(gl::BinaryInputStream &stream)
             int advancedBlendEquationBits;
             stream.readInt(&advancedBlendEquationBits);
             advancedBlendEquations = gl::BlendEquationBitSet(advancedBlendEquationBits);
-            pixelLocalStorageFormats.resize(stream.readInt<size_t>());
-            stream.readBytes(reinterpret_cast<uint8_t *>(pixelLocalStorageFormats.data()),
-                             pixelLocalStorageFormats.size());
+            pixelLocalStorageLayouts.resize(stream.readInt<size_t>());
+            stream.readBytes(angle::as_writable_byte_span(pixelLocalStorageLayouts));
             break;
         }
         case gl::ShaderType::Geometry:
@@ -642,13 +643,13 @@ void CompiledShaderState::deserialize(gl::BinaryInputStream &stream)
 
             {
                 unsigned char value;
-                stream.readBytes(&value, 1);
+                stream.readBytes(angle::byte_span_from_ref(value));
                 geometryShaderInputPrimitiveType = static_cast<gl::PrimitiveMode>(value);
             }
 
             {
                 unsigned char value;
-                stream.readBytes(&value, 1);
+                stream.readBytes(angle::byte_span_from_ref(value));
                 geometryShaderOutputPrimitiveType = static_cast<gl::PrimitiveMode>(value);
             }
 
@@ -712,7 +713,11 @@ void CompiledShaderState::deserialize(gl::BinaryInputStream &stream)
             UNREACHABLE();
     }
 
-    stream.readString(&translatedSource);
+    {
+        std::string src;
+        stream.readString(&src);
+        translatedSource = std::make_shared<std::string>(std::move(src));
+    }
     stream.readVector(&compiledBinary);
 }
 }  // namespace gl

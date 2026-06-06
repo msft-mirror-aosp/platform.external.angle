@@ -4,7 +4,12 @@
 // found in the LICENSE file.
 //
 
-// angletypes.h : Defines a variety of structures and enum types that are used throughout libGLESv2
+// angletypes.cpp : Defines a variety of structures and enum types that are used throughout
+// libGLESv2
+
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
 
 #include "libANGLE/angletypes.h"
 #include "libANGLE/Program.h"
@@ -101,38 +106,6 @@ bool operator!=(const RasterizerState &a, const RasterizerState &b)
     return !(a == b);
 }
 
-BlendState::BlendState()
-{
-    memset(this, 0, sizeof(BlendState));
-
-    blend              = false;
-    sourceBlendRGB     = GL_ONE;
-    sourceBlendAlpha   = GL_ONE;
-    destBlendRGB       = GL_ZERO;
-    destBlendAlpha     = GL_ZERO;
-    blendEquationRGB   = GL_FUNC_ADD;
-    blendEquationAlpha = GL_FUNC_ADD;
-    colorMaskRed       = true;
-    colorMaskGreen     = true;
-    colorMaskBlue      = true;
-    colorMaskAlpha     = true;
-}
-
-BlendState::BlendState(const BlendState &other)
-{
-    memcpy(this, &other, sizeof(BlendState));
-}
-
-bool operator==(const BlendState &a, const BlendState &b)
-{
-    return memcmp(&a, &b, sizeof(BlendState)) == 0;
-}
-
-bool operator!=(const BlendState &a, const BlendState &b)
-{
-    return !(a == b);
-}
-
 DepthStencilState::DepthStencilState()
 {
     memset(this, 0, sizeof(DepthStencilState));
@@ -211,6 +184,7 @@ SamplerState::SamplerState()
     setMaxAnisotropy(1.0f);
     setMinLod(-1000.0f);
     setMaxLod(1000.0f);
+    setLodBias(0.0f);
     setCompareMode(GL_NONE);
     setCompareFunc(GL_LEQUAL);
     setSRGBDecode(GL_DECODE_EXT);
@@ -321,6 +295,16 @@ bool SamplerState::setMaxLod(GLfloat maxLod)
     return false;
 }
 
+bool SamplerState::setLodBias(GLfloat lodBias)
+{
+    if (mSampleLodBias != lodBias)
+    {
+        mSampleLodBias = lodBias;
+        return true;
+    }
+    return false;
+}
+
 bool SamplerState::setCompareMode(GLenum compareMode)
 {
     if (mCompareMode != compareMode)
@@ -376,6 +360,94 @@ ImageUnit::ImageUnit()
 ImageUnit::ImageUnit(const ImageUnit &other) = default;
 
 ImageUnit::~ImageUnit() = default;
+
+namespace
+{
+// Conversion functions between indices in the SupportedSampleSet bitfield and actual sample count.
+// The first bit stores the '0' sample count, bits 1 though N store each power-of-two sample count.
+size_t SampleCountToBitfieldIndex(GLuint sampleCount)
+{
+    if (sampleCount == 0)
+    {
+        return 0;
+    }
+
+    ASSERT(isPow2(sampleCount));
+    return log2(sampleCount) + 1;
+}
+
+GLuint BitfieldIndexToSampleCount(size_t bitfieldIndex)
+{
+    if (bitfieldIndex == 0)
+    {
+        return 0;
+    }
+
+    return 1 << (bitfieldIndex - 1);
+}
+}  // namespace
+
+void SupportedSampleSet::insert(GLuint sampleCount)
+{
+    mSupportedSamples.set(SampleCountToBitfieldIndex(sampleCount));
+}
+
+void SupportedSampleSet::clear()
+{
+    mSupportedSamples.reset();
+}
+
+GLuint SupportedSampleSet::getNearestSamples(GLuint requestedSamples) const
+{
+    if (requestedSamples == 0)
+    {
+        return 0;
+    }
+
+    for (size_t sampleIndex : mSupportedSamples)
+    {
+        GLuint sampleCount = BitfieldIndexToSampleCount(sampleIndex);
+        if (sampleCount >= requestedSamples)
+        {
+            return sampleCount;
+        }
+    }
+
+    return 0;
+}
+
+GLuint SupportedSampleSet::getMaxSamples() const
+{
+    if (!mSupportedSamples.any())
+    {
+        return 0;
+    }
+
+    return BitfieldIndexToSampleCount(mSupportedSamples.last());
+}
+
+size_t SupportedSampleSet::size() const
+{
+    return mSupportedSamples.count();
+}
+
+std::vector<GLint> SupportedSampleSet::sampleCounts() const
+{
+    std::vector<GLint> sampleCounts;
+    sampleCounts.reserve(size());
+    for (size_t sampleIndex : mSupportedSamples)
+    {
+        sampleCounts.push_back(BitfieldIndexToSampleCount(sampleIndex));
+    }
+    return sampleCounts;
+}
+
+SupportedSampleSet SupportedSampleSet::operator&(const SupportedSampleSet &other) const
+{
+    SupportedSampleSet result;
+    result.mSupportedSamples = mSupportedSamples & other.mSupportedSamples;
+    return result;
+}
 
 BlendStateExt::BlendStateExt(const size_t drawBufferCount)
     : mParameterMask(FactorStorage::GetMask(drawBufferCount)),

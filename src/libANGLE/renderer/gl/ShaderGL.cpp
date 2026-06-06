@@ -91,7 +91,7 @@ class ShaderTranslateTaskGL final : public ShaderTranslateTask
   private:
     void startCompile(const gl::CompiledShaderState &compiledState)
     {
-        const char *source = compiledState.translatedSource.c_str();
+        const char *source = compiledState.translatedSource->c_str();
         mFunctions->shaderSource(mShaderID, 1, &source, nullptr);
         mFunctions->compileShader(mShaderID);
     }
@@ -124,25 +124,20 @@ std::shared_ptr<ShaderTranslateTask> ShaderGL::compile(const gl::Context *contex
 {
     ContextGL *contextGL         = GetImplAs<ContextGL>(context);
     const FunctionsGL *functions = GetFunctionsGL(context);
+    const angle::FeaturesGL &features = GetFeaturesGL(context);
 
     options->initGLPosition = true;
 
-    bool isWebGL = context->isWebGL();
-    if (isWebGL && mState.getShaderType() != gl::ShaderType::Compute)
+    const bool isHardened = context->isWebGL() || context->isHardenedContext();
+    if (isHardened || (features.initFragmentOutputVariables.enabled &&
+                       mState.getShaderType() == gl::ShaderType::Fragment))
     {
         options->initOutputVariables = true;
     }
 
-    if (isWebGL && !context->getState().getEnableFeature(GL_TEXTURE_RECTANGLE_ANGLE))
+    if (isHardened && !context->getState().getEnableFeature(GL_TEXTURE_RECTANGLE_ANGLE))
     {
         options->disableARBTextureRectangle = true;
-    }
-
-    const angle::FeaturesGL &features = GetFeaturesGL(context);
-
-    if (features.initFragmentOutputVariables.enabled)
-    {
-        options->initFragmentOutputVariables = true;
     }
 
     if (features.emulateAbsIntFunction.enabled)
@@ -200,14 +195,13 @@ std::shared_ptr<ShaderTranslateTask> ShaderGL::compile(const gl::Context *contex
         options->preTransformTextureCubeGradDerivatives = true;
     }
 
-    if (contextGL->getMultiviewImplementationType() ==
-        MultiviewImplementationTypeGL::NV_VIEWPORT_ARRAY2)
+    if (features.multiviewViaViewportArray.enabled)
     {
         options->initializeBuiltinsForInstancedMultiview = true;
         options->selectViewInNvGLSLVertexShader          = true;
     }
 
-    if (features.clampArrayAccess.enabled || isWebGL)
+    if (features.clampArrayAccess.enabled || isHardened)
     {
         options->clampIndirectArrayBounds = true;
     }
@@ -272,6 +266,16 @@ std::shared_ptr<ShaderTranslateTask> ShaderGL::compile(const gl::Context *contex
         options->pls = contextGL->getNativePixelLocalStorageOptions();
     }
 
+    if (features.validateMaxPerStageUniformBlocksAtCompileTime.enabled)
+    {
+        options->validatePerStageMaxUniformBlocks = true;
+    }
+
+    if (features.expandFragmentOutputsToVec4.enabled)
+    {
+        options->expandFragmentOutputsToVec4 = true;
+    }
+
     return std::shared_ptr<ShaderTranslateTask>(
         new ShaderTranslateTaskGL(functions, mShaderID, contextGL->hasNativeParallelCompile()));
 }
@@ -288,7 +292,7 @@ std::shared_ptr<ShaderTranslateTask> ShaderGL::load(const gl::Context *context,
 
 std::string ShaderGL::getDebugInfo() const
 {
-    return mState.getCompiledState()->translatedSource;
+    return *mState.getCompiledState()->translatedSource;
 }
 
 GLuint ShaderGL::getShaderID() const

@@ -4,6 +4,10 @@
 // found in the LICENSE file.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "libANGLE/renderer/wgpu/wgpu_wgsl_util.h"
 
 #include <sstream>
@@ -43,7 +47,7 @@ void ReplaceFoundMarker(const std::string &shaderSource,
     // Extract name from something like `@location(@@@@@@) NAME : TYPE`.
     size_t startOfNamePos = nextMarker + strlen(marker);
     size_t endOfNamePos   = shaderSource.find(endOfName, startOfNamePos, strlen(endOfName));
-    std::string name(shaderSource.c_str() + startOfNamePos, endOfNamePos - startOfNamePos);
+    std::string name      = shaderSource.substr(startOfNamePos, endOfNamePos - startOfNamePos);
 
     // Use the shader variable's name to get the assigned location
     auto locationIter = varNameToLocation.find(name);
@@ -162,7 +166,7 @@ std::string WgslAssignLocationsAndSamplerBindings(const gl::ProgramExecutable &e
             continue;
         }
         int loc = shaderVar.getLocation();
-        AddShaderVarLocation(varNameToLocation, shaderVar.name, loc, shaderVar.getType(),
+        AddShaderVarLocation(varNameToLocation, shaderVar.mappedName, loc, shaderVar.getType(),
                              shaderVar.isArray() ? shaderVar.getBasicTypeElementCount() : 0u);
     }
 
@@ -188,7 +192,8 @@ std::string WgslAssignLocationsAndSamplerBindings(const gl::ProgramExecutable &e
             {
                 continue;
             }
-            AddShaderVarLocation(varNameToLocation, shaderVar->name, currLocMarker, shaderVar->type,
+            AddShaderVarLocation(varNameToLocation, shaderVar->mappedName, currLocMarker,
+                                 shaderVar->type,
                                  shaderVar->isArray() ? shaderVar->getBasicTypeElementCount() : 0u);
         }
         else

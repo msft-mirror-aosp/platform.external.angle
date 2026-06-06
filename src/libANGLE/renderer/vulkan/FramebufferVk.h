@@ -162,6 +162,16 @@ class FramebufferVk : public FramebufferImpl
 
     bool isFoveationEnabled() { return mFoveationState.isFoveated(); }
 
+    const vk::ImageHelper *getImageWithTileMemory() const;
+    void onTileMemoryFallback(ContextVk *contextVk)
+    {
+        // Invalidate cached objects associated with depth/stencil attachment. They will gets
+        // recreated from Framebuffer::startNewRenderPass.
+        mCachedAttachmentsInfo.clear();
+        releaseCurrentFramebuffer(contextVk);
+        updateDepthStencilAttachmentSerial(contextVk);
+    }
+
   private:
     enum class ClearWithCommand
     {
@@ -187,23 +197,28 @@ class FramebufferVk : public FramebufferImpl
         RenderTargetImage renderTargetImage;
     };
 
+    struct CachedAttachmentsInfo
+    {
+        void clear()
+        {
+            unpackedAttachments.clear();
+            packedRenderTargetsInfo.clear();
+        }
+        vk::FramebufferAttachmentsVector<VkImageView> unpackedAttachments;
+        vk::FramebufferAttachmentsVector<RenderTargetInfo> packedRenderTargetsInfo;
+    };
+
     // Returns the attachments to be used to create a framebuffer.  The views returned in
     // |unpackedAttachments| are not necessarily packed, but the render targets in
     // |packedRenderTargetsInfoOut| are.  In particular, the resolve attachment views need to stay
     // sparse to be placed in |RenderPassFramebuffer|, but the calling function will have to pack
     // them to match the render buffers before creating a framebuffer.
-    angle::Result getAttachmentsAndRenderTargets(
-        vk::ErrorContext *context,
-        vk::FramebufferAttachmentsVector<VkImageView> *unpackedAttachments,
-        vk::FramebufferAttachmentsVector<RenderTargetInfo> *packedRenderTargetsInfoOut);
+    angle::Result updateAttachmentsAndRenderTargets(ContextVk *contextVk);
 
-    angle::Result createNewFramebuffer(
-        ContextVk *contextVk,
-        uint32_t framebufferWidth,
-        const uint32_t framebufferHeight,
-        const uint32_t framebufferLayers,
-        const vk::FramebufferAttachmentsVector<VkImageView> &unpackedAttachments,
-        const vk::FramebufferAttachmentsVector<RenderTargetInfo> &renderTargetsInfo);
+    angle::Result createNewFramebuffer(ContextVk *contextVk,
+                                       uint32_t framebufferWidth,
+                                       const uint32_t framebufferHeight,
+                                       const uint32_t framebufferLayers);
 
     // The 'in' rectangles must be clipped to the scissor and FBO. The clipping is done in 'blit'.
     angle::Result blitWithCommand(ContextVk *contextVk,
@@ -336,6 +351,9 @@ class FramebufferVk : public FramebufferImpl
     // contain the mask to apply to the alpha channel when drawing.
     gl::DrawBufferMask mEmulatedAlphaAttachmentMask;
 
+    // The attachment bit is set if it has color space override
+    gl::DrawBufferMask mAttachmentWithColorSpaceOverrideMask;
+
     // mCurrentFramebufferDesc is used to detect framebuffer changes using its serials. Therefore,
     // it must be maintained even when using the imageless framebuffer extension.
     vk::FramebufferDesc mCurrentFramebufferDesc;
@@ -364,6 +382,9 @@ class FramebufferVk : public FramebufferImpl
 
     // Cached value of rasterization samples
     GLint mRasterizationSamples;
+
+    // Cached values of unpacked attachments and render target info for the framebuffer.
+    CachedAttachmentsInfo mCachedAttachmentsInfo;
 };
 }  // namespace rx
 

@@ -7,6 +7,10 @@
 //   Helper functions for capture and replay of traces.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_libc_calls
+#endif
+
 #include "frame_capture_test_utils.h"
 
 #include "common/frame_capture_utils.h"
@@ -202,7 +206,13 @@ bool LoadTraceInfoFromJSON(const std::string &traceName,
         traceInfoOut->isBindGeneratesResourcesEnabled =
             meta["IsBindGeneratesResourcesEnabled"].GetBool();
         traceInfoOut->isWebGLCompatibilityEnabled = meta["IsWebGLCompatibilityEnabled"].GetBool();
+        traceInfoOut->isHardenedContextEnabled    = meta.HasMember("IsHardenedContextEnabled")
+                                                        ? meta["IsHardenedContextEnabled"].GetBool()
+                                                        : false;
         traceInfoOut->isRobustResourceInitEnabled = meta["IsRobustResourceInitEnabled"].GetBool();
+
+        traceInfoOut->areExtensionsEnabled =
+            meta.HasMember("AreExtensionsEnabled") ? meta["AreExtensionsEnabled"].GetBool() : true;
     }
     else
     {

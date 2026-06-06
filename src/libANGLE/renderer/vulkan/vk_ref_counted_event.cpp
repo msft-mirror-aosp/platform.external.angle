@@ -35,8 +35,7 @@ bool RefCountedEvent::init(Context *context, EventStage eventStage)
     // First try with recycler. We must issue VkCmdResetEvent before VkCmdSetEvent
     if (context->getRefCountedEventsGarbageRecycler()->fetch(context->getRenderer(), this))
     {
-        ASSERT(valid());
-        ASSERT(!mHandle->isReferenced());
+        assertValidAndNoReference();
     }
     else
     {
@@ -61,7 +60,9 @@ bool RefCountedEvent::init(Context *context, EventStage eventStage)
                 // that many VkEvents under normal situation. If we failed to allocate, there is a
                 // high chance that we may have a leak somewhere. This macro should help us catch
                 // such potential bugs in the bots if that happens.
-                UNREACHABLE();
+                ASSERT(false);
+                // Ensure memory is freed and pointer is nulled
+                SafeDelete(mHandle);
                 // If still fail to create, we just return. An invalid event will trigger
                 // pipelineBarrier code path
                 return false;
@@ -104,7 +105,7 @@ void RefCountedEvent::releaseImpl(Renderer *renderer, RecyclerT *recycler)
         ASSERT(recycler != nullptr);
         if (renderer->getFeatures().recycleVkEvent.enabled)
         {
-            recycler->recycle(std::move(*this));
+            recycler->recycle(std::move(*this), renderer->getDevice());
         }
         else
         {
@@ -120,8 +121,7 @@ void RefCountedEvent::releaseImpl(Renderer *renderer, RecyclerT *recycler)
 
 void RefCountedEvent::destroy(VkDevice device)
 {
-    ASSERT(mHandle != nullptr);
-    ASSERT(!mHandle->isReferenced());
+    assertValidAndNoReference();
     mHandle->get().event.destroy(device);
     SafeDelete(mHandle);
 }
@@ -342,6 +342,24 @@ bool RefCountedEventRecycler::fetchEventsToReuse(RefCountedEventCollector *event
     return true;
 }
 
+void RefCountedEventRecycler::recycle(RefCountedEventCollector &&garbageObjects, VkDevice device)
+{
+    ASSERT(!garbageObjects.empty());
+    for (const RefCountedEvent &event : garbageObjects)
+    {
+        event.assertValidAndNoReference();
+    }
+    std::lock_guard<angle::SimpleMutex> lock(mMutex);
+    if (mEventsToReset.size() >= kMaxEventToKeepCount)
+    {
+        DestroyRefCountedEvents(device, garbageObjects);
+    }
+    else
+    {
+        mEventsToReset.emplace_back(std::move(garbageObjects));
+    }
+}
+
 // RefCountedEventsGarbageRecycler implementation.
 RefCountedEventsGarbageRecycler::~RefCountedEventsGarbageRecycler()
 {
@@ -381,7 +399,8 @@ void RefCountedEventsGarbageRecycler::cleanup(Renderer *renderer)
     // Move mEventsToReset to the renderer so that it can be reset.
     if (!mEventsToReset.empty())
     {
-        renderer->getRefCountedEventRecycler()->recycle(std::move(mEventsToReset));
+        renderer->getRefCountedEventRecycler()->recycle(std::move(mEventsToReset),
+                                                        renderer->getDevice());
     }
 }
 
@@ -484,12 +503,16 @@ void EventBarrierArray::execute(Renderer *renderer, PrimaryCommandBuffer *primar
 
 void EventBarrierArray::addDiagnosticsString(std::ostringstream &out) const
 {
-    out << "Event Barrier: ";
+    std::ostringstream eventStream;
+    eventStream << "Event Barrier: ";
     for (const EventBarrier &barrier : mBarriers)
     {
-        barrier.addDiagnosticsString(out);
+        barrier.addDiagnosticsString(eventStream);
     }
-    out << "\\l";
+    if (!mBarriers.empty())
+    {
+        out << eventStream.str() << "\\l";
+    }
 }
 }  // namespace vk
 }  // namespace rx

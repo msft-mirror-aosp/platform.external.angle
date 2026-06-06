@@ -11,6 +11,10 @@
 #ifndef LIBANGLE_RENDERER_VULKAN_VK_CACHE_UTILS_H_
 #define LIBANGLE_RENDERER_VULKAN_VK_CACHE_UTILS_H_
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include <deque>
 
 #include "common/Color.h"
@@ -68,7 +72,7 @@ class Context;
 class BufferHelper;
 class DynamicDescriptorPool;
 class SamplerHelper;
-enum class ImageLayout;
+enum class ImageAccess;
 class PipelineCacheAccess;
 class RenderPassCommandBufferHelper;
 class PackedClearValuesArray;
@@ -193,8 +197,6 @@ class alignas(4) RenderPassDesc final
 
     // Set format for an enabled GL color attachment.
     void packColorAttachment(size_t colorIndexGL, angle::FormatID formatID);
-    // Mark a GL color attachment index as disabled.
-    void packColorAttachmentGap(size_t colorIndexGL);
     // The caller must pack the depth/stencil attachment last, which is packed right after the color
     // attachments (including gaps), i.e. with an index starting from |colorAttachmentRange()|.
     void packDepthStencilAttachment(angle::FormatID angleFormatID);
@@ -448,7 +450,7 @@ struct PackedAttachmentOpsDesc final
     uint16_t isStencilInvalidated : 1;
     uint16_t padding1 : 6;
 
-    // Layouts take values from ImageLayout, so they are small.  Layouts that are possible here are
+    // Layouts take values from ImageAccess, so they are small.  Layouts that are possible here are
     // placed at the beginning of that enum.
     uint16_t initialLayout : 5;
     uint16_t finalLayout : 5;
@@ -474,12 +476,12 @@ class AttachmentOpsArray final
 
     // Initialize an attachment op with all load and store operations.
     void initWithLoadStore(PackedAttachmentIndex index,
-                           ImageLayout initialLayout,
-                           ImageLayout finalLayout);
+                           ImageAccess initialLayout,
+                           ImageAccess finalLayout);
 
     void setLayouts(PackedAttachmentIndex index,
-                    ImageLayout initialLayout,
-                    ImageLayout finalLayout);
+                    ImageAccess initialLayout,
+                    ImageAccess finalLayout);
     void setOps(PackedAttachmentIndex index, RenderPassLoadOp loadOp, RenderPassStoreOp storeOp);
     void setStencilOps(PackedAttachmentIndex index,
                        RenderPassLoadOp loadOp,
@@ -503,8 +505,8 @@ struct PackedAttribDesc final
     uint8_t format;
     uint8_t divisor;
     uint16_t offset : kAttributeOffsetMaxBits;
-    uint16_t compressed : 1;
 };
+static_assert(kAttributeOffsetMaxBits == 16, "Keep PackedAttribDesc struct tightly packed");
 
 constexpr size_t kPackedAttribDescSize = sizeof(PackedAttribDesc);
 static_assert(kPackedAttribDescSize == 4, "Size mismatch");
@@ -774,11 +776,9 @@ struct GraphicsPipelineShadersVulkanStructs
     VkPipelineRasterizationLineStateCreateInfoEXT rasterLineState                 = {};
     VkPipelineRasterizationProvokingVertexStateCreateInfoEXT provokingVertexState = {};
     VkPipelineRasterizationStateStreamCreateInfoEXT rasterStreamState             = {};
-    VkSpecializationInfo specializationInfo                                       = {};
 
     // Support storage
     angle::FixedVector<VkPipelineShaderStageCreateInfo, 5> shaderStages;
-    SpecializationConstantMap<VkSpecializationMapEntry> specializationEntries;
 };
 
 struct GraphicsPipelineSharedNonVertexInputVulkanStructs
@@ -799,7 +799,7 @@ struct GraphicsPipelineFragmentOutputVulkanStructs
 
 ANGLE_ENABLE_STRUCT_PADDING_WARNINGS
 
-using GraphicsPipelineDynamicStateList = angle::FixedVector<VkDynamicState, 23>;
+using GraphicsPipelineDynamicStateList = angle::FixedVector<VkDynamicState, 24>;
 
 enum class PipelineRobustness
 {
@@ -876,10 +876,7 @@ class PipelineHelper;
 struct GraphicsPipelineShadersInfo final
 {
   public:
-    GraphicsPipelineShadersInfo(const ShaderModuleMap *shaders,
-                                const SpecializationConstants *specConsts)
-        : mShaders(shaders), mSpecConsts(specConsts)
-    {}
+    GraphicsPipelineShadersInfo(const ShaderModuleMap *shaders) : mShaders(shaders) {}
     GraphicsPipelineShadersInfo(vk::PipelineHelper *pipelineLibrary)
         : mPipelineLibrary(pipelineLibrary)
     {}
@@ -890,13 +887,15 @@ struct GraphicsPipelineShadersInfo final
   private:
     // If the shaders state should be directly specified in the final pipeline.
     const ShaderModuleMap *mShaders            = nullptr;
-    const SpecializationConstants *mSpecConsts = nullptr;
 
     // If the shaders state is provided via a pipeline library.
     vk::PipelineHelper *mPipelineLibrary = nullptr;
 
     friend class GraphicsPipelineDesc;
 };
+
+angle::FormatID PatchVertexAttribComponentType(angle::FormatID format,
+                                               gl::ComponentType vsInputType);
 
 // State changes are applied through the update methods. Each update method can also have a
 // sibling method that applies the update without marking a state transition. The non-transition
@@ -945,8 +944,12 @@ class GraphicsPipelineDesc final
                            GLuint stride,
                            GLuint divisor,
                            angle::FormatID format,
-                           bool compressed,
                            GLuint relativeOffset);
+    void updateVertexInputWithStride(ContextVk *contextVk,
+                                     GraphicsPipelineTransitionBits *transition,
+                                     uint32_t attribIndex,
+                                     GLuint stride);
+
     void setVertexShaderComponentTypes(gl::AttributesMask activeAttribLocations,
                                        gl::ComponentTypeMask componentTypeMask);
     void updateVertexShaderComponentTypes(GraphicsPipelineTransitionBits *transition,
@@ -1109,7 +1112,6 @@ class GraphicsPipelineDesc final
 
     static VkFormat getPipelineVertexInputStateFormat(ErrorContext *context,
                                                       angle::FormatID formatID,
-                                                      bool compressed,
                                                       const gl::ComponentType programAttribType,
                                                       uint32_t attribIndex);
 
@@ -1148,7 +1150,6 @@ class GraphicsPipelineDesc final
     void initializePipelineShadersState(
         ErrorContext *context,
         const ShaderModuleMap &shaders,
-        const SpecializationConstants &specConsts,
         GraphicsPipelineShadersVulkanStructs *stateOut,
         GraphicsPipelineDynamicStateList *dynamicStateListOut) const;
 
@@ -1312,6 +1313,7 @@ class YcbcrConversionDesc final
 
     size_t hash() const;
     bool operator==(const YcbcrConversionDesc &other) const;
+    bool operator!=(const YcbcrConversionDesc &other) const;
 
     bool valid() const { return mExternalOrVkFormat != 0; }
     void reset();
@@ -1537,7 +1539,6 @@ class CreateMonolithicPipelineTask : public ErrorContext, public angle::Closure
                                  const PipelineCacheAccess &pipelineCache,
                                  const PipelineLayout &pipelineLayout,
                                  const ShaderModuleMap &shaders,
-                                 const SpecializationConstants &specConsts,
                                  const GraphicsPipelineDesc &desc);
 
     // The compatible render pass is set only when the task is ready to run.  This is because the
@@ -1566,7 +1567,6 @@ class CreateMonolithicPipelineTask : public ErrorContext, public angle::Closure
     const RenderPass *mCompatibleRenderPass;
     const PipelineLayout &mPipelineLayout;
     const ShaderModuleMap &mShaders;
-    SpecializationConstants mSpecConsts;
     GraphicsPipelineDesc mDesc;
 
     // Results
@@ -1740,6 +1740,8 @@ ANGLE_INLINE PipelineHelper &PipelineHelper::operator=(PipelineHelper &&other)
     return *this;
 }
 
+ANGLE_ENABLE_STRUCT_PADDING_WARNINGS
+
 struct ImageSubresourceRange
 {
     // GL max is 1000 (fits in 10 bits).
@@ -1780,7 +1782,10 @@ struct ImageOrBufferViewSubresourceSerial
 {
     ImageOrBufferViewSerial viewSerial;
     ImageSubresourceRange subresource;
+    uint32_t padding;
 };
+
+static_assert(sizeof(ImageOrBufferViewSubresourceSerial) == 16, "Size check failed");
 
 inline bool operator==(const ImageOrBufferViewSubresourceSerial &a,
                        const ImageOrBufferViewSubresourceSerial &b)
@@ -1789,7 +1794,7 @@ inline bool operator==(const ImageOrBufferViewSubresourceSerial &a,
 }
 
 constexpr ImageOrBufferViewSubresourceSerial kInvalidImageOrBufferViewSubresourceSerial = {
-    kInvalidImageOrBufferViewSerial, kInvalidImageSubresourceRange};
+    kInvalidImageOrBufferViewSerial, kInvalidImageSubresourceRange, 0};
 
 // Always starts with array element zero, with descriptorCount descriptors.
 struct WriteDescriptorDesc
@@ -1804,13 +1809,15 @@ static_assert(sizeof(WriteDescriptorDesc) == 4, "Size mismatch");
 
 struct DescriptorInfoDesc
 {
-    uint32_t samplerOrBufferSerial;
-    uint32_t imageViewSerialOrOffset;
+    uint64_t samplerOrBufferSerialOrStorageFormat;
+    uint64_t imageViewSerialOrOffset;
     uint32_t imageLayoutOrRange;
     uint32_t imageSubresourceRange;
 };
 
-static_assert(sizeof(DescriptorInfoDesc) == 16, "Size mismatch");
+static_assert(sizeof(DescriptorInfoDesc) == 24, "Size mismatch");
+
+ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
 
 // Generic description of a descriptor set. Used as a key when indexing descriptor set caches. The
 // key storage is an angle:FixedVector. Beyond a certain fixed size we'll end up using heap memory
@@ -1822,7 +1829,6 @@ static constexpr size_t kFastDescriptorSetDescLimit = 8;
 struct DescriptorDescHandles
 {
     VkBuffer buffer;
-    VkSampler sampler;
     VkImageView imageView;
     VkBufferView bufferView;
 };
@@ -1850,10 +1856,6 @@ class WriteDescriptorDescs
     void updateImages(const gl::ProgramExecutable &executable,
                       const ShaderInterfaceVariableInfoMap &variableInfoMap);
 
-    void updateInputAttachments(const gl::ProgramExecutable &executable,
-                                const ShaderInterfaceVariableInfoMap &variableInfoMap,
-                                const FramebufferVk *framebufferVk);
-
     void updateExecutableActiveTextures(const ShaderInterfaceVariableInfoMap &variableInfoMap,
                                         const gl::ProgramExecutable &executable);
 
@@ -1866,6 +1868,10 @@ class WriteDescriptorDescs
 
     void updateDynamicDescriptorsCount();
 
+    void initInputAttachments(const gl::ProgramExecutable &executable,
+                              const ShaderInterfaceVariableInfoMap &variableInfoMap,
+                              uint32_t maxColorCount);
+
     size_t size() const { return mDescs.size(); }
     bool empty() const { return mDescs.size() == 0; }
 
@@ -1873,6 +1879,8 @@ class WriteDescriptorDescs
     {
         return mDescs[bindingIndex];
     }
+
+    WriteDescriptorDesc &operator[](uint32_t bindingIndex) { return mDescs[bindingIndex]; }
 
     size_t getTotalDescriptorCount() const { return mCurrentInfoIndex; }
     size_t getDynamicDescriptorSetCount() const { return mDynamicDescriptorSetCount; }
@@ -2107,17 +2115,19 @@ class DescriptorSetDescBuilder final
     void updateOneUniformBufferOffset(const size_t blockIndex,
                                       const gl::OffsetBindingPointer<gl::Buffer> &bufferBinding,
                                       const WriteDescriptorDescs &writeDescriptorDescs);
-    angle::Result updateImages(Context *context,
+    angle::Result updateImages(ContextVk *contextVk,
                                const gl::ProgramExecutable &executable,
                                const ShaderInterfaceVariableInfoMap &variableInfoMap,
                                const gl::ActiveTextureArray<TextureVk *> &activeImages,
                                const std::vector<gl::ImageUnit> &imageUnits,
                                const WriteDescriptorDescs &writeDescriptorDescs);
-    angle::Result updateInputAttachments(vk::Context *context,
+
+    angle::Result updateInputAttachments(ContextVk *contextVk,
                                          const gl::ProgramExecutable &executable,
                                          const ShaderInterfaceVariableInfoMap &variableInfoMap,
                                          const FramebufferVk *framebufferVk,
-                                         const WriteDescriptorDescs &writeDescriptorDescs);
+                                         WriteDescriptorDescs &writeDescriptorDescs,
+                                         gl::AttachmentsMask *currentMaskOut);
 
     // Specialized update for textures.
     void updatePreCacheActiveTextures(Context *context,
@@ -2127,9 +2137,14 @@ class DescriptorSetDescBuilder final
                                       const WriteDescriptorDescs &writeDescriptorDescs);
 
     const uint32_t *getDynamicOffsets() const { return mDynamicOffsets.data(); }
-    size_t getDynamicOffsetsSize() const { return mDynamicOffsets.size(); }
 
     const DescriptorDescHandles *getHandles() const { return mHandles.data(); }
+
+    void resetDescriptor(uint32_t infoIndex)
+    {
+        mDesc.getInfoDesc(infoIndex) = {};
+        mHandles[infoIndex]          = {};
+    }
 
   private:
     void updateInputAttachment(Context *context,
@@ -2258,11 +2273,12 @@ class FramebufferDesc
     // Used by SharedFramebufferCacheKey to indicate if this cache key is valid or not.
     uint16_t mIsValid : 1;
 
+    uint32_t mPadding;
+
     FramebufferAttachmentArray<ImageOrBufferViewSubresourceSerial> mSerials;
 };
 
-constexpr size_t kFramebufferDescSize = sizeof(FramebufferDesc);
-static_assert(kFramebufferDescSize == 156, "Size check failed");
+static_assert(sizeof(FramebufferDesc) == 312, "Size check failed");
 
 // Disable warnings about struct padding.
 ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
@@ -2442,7 +2458,7 @@ struct hash<rx::vk::SamplerDesc>
     {                                                            \
         size_t operator()(const rx::vk::Type##Serial &key) const \
         {                                                        \
-            return key.getValue();                               \
+            return std::hash<uint64_t>()(key.getValue());        \
         }                                                        \
     };
 
@@ -2882,7 +2898,7 @@ class SamplerCache final : public HasCacheStats<VulkanCacheType::Sampler>
     SamplerCache();
     ~SamplerCache() override;
 
-    void destroy(vk::Renderer *renderer);
+    void destroy(vk::Renderer *renderer, bool orphanReferencedSamplers);
 
     angle::Result getSampler(ContextVk *contextVk,
                              const vk::SamplerDesc &desc,
@@ -2900,7 +2916,7 @@ class SamplerYcbcrConversionCache final
     SamplerYcbcrConversionCache();
     ~SamplerYcbcrConversionCache() override;
 
-    void destroy(vk::Renderer *renderer);
+    void destroy(vk::Renderer *renderer, bool orphanConversionInfo);
 
     angle::Result getSamplerYcbcrConversion(vk::ErrorContext *context,
                                             const vk::YcbcrConversionDesc &ycbcrConversionDesc,

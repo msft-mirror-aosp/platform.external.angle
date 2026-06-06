@@ -6,6 +6,10 @@
 
 // validationES31.cpp: Validation functions for OpenGL ES 3.1 entry point parameters
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "libANGLE/validationES31_autogen.h"
 
 #include "libANGLE/Context.h"
@@ -409,47 +413,7 @@ bool ValidateGetBooleani_v(const Context *context,
                            GLuint index,
                            const GLboolean *data)
 {
-    if (!ValidateIndexedStateQuery(context, entryPoint, target, index, nullptr))
-    {
-        return false;
-    }
-
-    return true;
-}
-
-bool ValidateGetBooleani_vRobustANGLE(const Context *context,
-                                      angle::EntryPoint entryPoint,
-                                      GLenum target,
-                                      GLuint index,
-                                      GLsizei bufSize,
-                                      const GLsizei *length,
-                                      const GLboolean *data)
-{
-    if (context->getClientVersion() < ES_3_1)
-    {
-        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kES31Required);
-        return false;
-    }
-
-    if (!ValidateRobustEntryPoint(context, entryPoint, bufSize))
-    {
-        return false;
-    }
-
-    GLsizei numParams = 0;
-
-    if (!ValidateIndexedStateQuery(context, entryPoint, target, index, &numParams))
-    {
-        return false;
-    }
-
-    if (!ValidateRobustBufferSize(context, entryPoint, bufSize, numParams))
-    {
-        return false;
-    }
-
-    SetRobustLengthParam(length, numParams);
-    return true;
+    return ValidateIndexedStateQuery(context, entryPoint, target, index, data, nullptr);
 }
 
 bool ValidateDrawIndirectBase(const Context *context,
@@ -983,48 +947,76 @@ bool ValidateProgramUniformMatrix4x3fvBase(const Context *context,
 
 bool ValidateGetTexLevelParameterfv(const Context *context,
                                     angle::EntryPoint entryPoint,
-                                    TextureTarget target,
+                                    TextureTarget targetPacked,
                                     GLint level,
-                                    GLenum pname,
+                                    TextureImageParameter pnamePacked,
                                     const GLfloat *params)
 {
-    return ValidateGetTexLevelParameterBase(context, entryPoint, target, level, pname, nullptr);
+    return ValidateGetTexLevelParameterBase(context, entryPoint, targetPacked, level, pnamePacked,
+                                            nullptr);
 }
 
 bool ValidateGetTexLevelParameterfvRobustANGLE(const Context *context,
                                                angle::EntryPoint entryPoint,
-                                               TextureTarget target,
+                                               TextureTarget targetPacked,
                                                GLint level,
-                                               GLenum pname,
-                                               GLsizei bufSize,
+                                               TextureImageParameter pnamePacked,
+                                               GLsizei paramCount,
                                                const GLsizei *length,
                                                const GLfloat *params)
 {
-    UNIMPLEMENTED();
-    return false;
+    // Make sure ValidateGetTexLevelParameterBase sets numParams
+    GLsizei numParams = std::numeric_limits<GLsizei>::max();
+    if (!ValidateGetTexLevelParameterBase(context, entryPoint, targetPacked, level, pnamePacked,
+                                          &numParams))
+    {
+        return false;
+    }
+    ASSERT(numParams != std::numeric_limits<GLsizei>::max());
+
+    if (!ValidateRobustParamCount(context, entryPoint, paramCount, numParams))
+    {
+        return false;
+    }
+
+    return true;
 }
 
 bool ValidateGetTexLevelParameteriv(const Context *context,
                                     angle::EntryPoint entryPoint,
-                                    TextureTarget target,
+                                    TextureTarget targetPacked,
                                     GLint level,
-                                    GLenum pname,
+                                    TextureImageParameter pnamePacked,
                                     const GLint *params)
 {
-    return ValidateGetTexLevelParameterBase(context, entryPoint, target, level, pname, nullptr);
+    return ValidateGetTexLevelParameterBase(context, entryPoint, targetPacked, level, pnamePacked,
+                                            nullptr);
 }
 
 bool ValidateGetTexLevelParameterivRobustANGLE(const Context *context,
                                                angle::EntryPoint entryPoint,
-                                               TextureTarget target,
+                                               TextureTarget targetPacked,
                                                GLint level,
-                                               GLenum pname,
-                                               GLsizei bufSize,
+                                               TextureImageParameter pnamePacked,
+                                               GLsizei paramCount,
                                                const GLsizei *length,
                                                const GLint *params)
 {
-    UNIMPLEMENTED();
-    return false;
+    // Make sure ValidateGetTexLevelParameterBase sets numParams
+    GLsizei numParams = std::numeric_limits<GLsizei>::max();
+    if (!ValidateGetTexLevelParameterBase(context, entryPoint, targetPacked, level, pnamePacked,
+                                          &numParams))
+    {
+        return false;
+    }
+    ASSERT(numParams != std::numeric_limits<GLsizei>::max());
+
+    if (!ValidateRobustParamCount(context, entryPoint, paramCount, numParams))
+    {
+        return false;
+    }
+
+    return true;
 }
 
 bool ValidateTexStorage2DMultisample(const Context *context,
@@ -1061,19 +1053,31 @@ bool ValidateGetMultisamplefv(const Context *context,
                               GLuint index,
                               const GLfloat *val)
 {
-    return ValidateGetMultisamplefvBase(context, entryPoint, pname, index, val);
+    return ValidateGetMultisamplefvBase(context, entryPoint, pname, index, nullptr);
 }
 
 bool ValidateGetMultisamplefvRobustANGLE(const Context *context,
                                          angle::EntryPoint entryPoint,
                                          GLenum pname,
                                          GLuint index,
-                                         GLsizei bufSize,
+                                         GLsizei paramCount,
                                          const GLsizei *length,
                                          const GLfloat *val)
 {
-    UNIMPLEMENTED();
-    return false;
+    // Make sure ValidateGetMultisamplefvBase sets numParams
+    GLsizei numParams = std::numeric_limits<GLsizei>::max();
+    if (!ValidateGetMultisamplefvBase(context, entryPoint, pname, index, &numParams))
+    {
+        return false;
+    }
+    ASSERT(numParams != std::numeric_limits<GLsizei>::max());
+
+    if (!ValidateRobustParamCount(context, entryPoint, paramCount, numParams))
+    {
+        return false;
+    }
+
+    return true;
 }
 
 bool ValidateFramebufferParameteri(const Context *context,
@@ -1092,18 +1096,6 @@ bool ValidateGetFramebufferParameteriv(const Context *context,
                                        const GLint *params)
 {
     return ValidateGetFramebufferParameterivBase(context, entryPoint, target, pname, params);
-}
-
-bool ValidateGetFramebufferParameterivRobustANGLE(const Context *context,
-                                                  angle::EntryPoint entryPoint,
-                                                  GLenum target,
-                                                  GLenum pname,
-                                                  GLsizei bufSize,
-                                                  const GLsizei *length,
-                                                  const GLint *params)
-{
-    UNIMPLEMENTED();
-    return false;
 }
 
 bool ValidateGetProgramResourceIndex(const Context *context,
@@ -1444,7 +1436,8 @@ bool ValidateBindImageTexture(const Context *context,
             return false;
         }
 
-        if (!tex->getImmutableFormat() && tex->getType() != gl::TextureType::Buffer)
+        if (tex->getType() != gl::TextureType::External &&
+            tex->getType() != gl::TextureType::Buffer && !tex->getImmutableFormat())
         {
             ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION,
                                    kTextureIsNeitherImmutableNorTextureBuffer);
@@ -1500,7 +1493,7 @@ bool ValidateGetProgramResourceiv(const Context *context,
                                   GLuint index,
                                   GLsizei propCount,
                                   const GLenum *props,
-                                  GLsizei bufSize,
+                                  GLsizei count,
                                   const GLsizei *length,
                                   const GLint *params)
 {
@@ -1521,9 +1514,9 @@ bool ValidateGetProgramResourceiv(const Context *context,
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidPropCount);
         return false;
     }
-    if (bufSize < 0)
+    if (count < 0)
     {
-        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeBufSize);
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kNegativeCount);
         return false;
     }
     if (!ValidateProgramResourceIndex(programObject, programInterface, index))
@@ -1603,25 +1596,13 @@ bool ValidateGetProgramInterfaceiv(const Context *context,
     return true;
 }
 
-bool ValidateGetProgramInterfaceivRobustANGLE(const Context *context,
-                                              angle::EntryPoint entryPoint,
-                                              ShaderProgramID program,
-                                              GLenum programInterface,
-                                              GLenum pname,
-                                              GLsizei bufSize,
-                                              const GLsizei *length,
-                                              const GLint *params)
-{
-    UNIMPLEMENTED();
-    return false;
-}
-
 bool ValidateGenProgramPipelinesBase(const Context *context,
                                      angle::EntryPoint entryPoint,
                                      GLsizei n,
                                      const ProgramPipelineID *pipelines)
 {
-    return ValidateGenOrDelete(context, entryPoint, n, pipelines);
+    return ValidateGenOrDelete(context->getMutableErrorSetForValidation(), entryPoint, n,
+                               pipelines);
 }
 
 bool ValidateDeleteProgramPipelinesBase(const Context *context,
@@ -1629,7 +1610,8 @@ bool ValidateDeleteProgramPipelinesBase(const Context *context,
                                         GLsizei n,
                                         const ProgramPipelineID *pipelines)
 {
-    return ValidateGenOrDelete(context, entryPoint, n, pipelines);
+    return ValidateGenOrDelete(context->getMutableErrorSetForValidation(), entryPoint, n,
+                               pipelines);
 }
 
 bool ValidateBindProgramPipelineBase(const Context *context,

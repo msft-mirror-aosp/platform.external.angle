@@ -40,8 +40,9 @@ const char *const glShaderSource_string_3[] = {
 void SetupReplayContext1(void)
 {
     eglMakeCurrent(gEGLDisplay, gSurfaceMap2[0], gSurfaceMap2[0], gContextMap2[1]);
+    UpdateCurrentContext(1);
     glUseProgram(gShaderProgramMap[0]);
-    UpdateCurrentProgram(0);
+    UpdateCurrentProgramPerContext(0);
     glBindTransformFeedback(GL_TRANSFORM_FEEDBACK, gTransformFeedbackMap[0]);
     glViewport(0, 0, 128, 128);
     glScissor(0, 0, 128, 128);
@@ -56,15 +57,19 @@ void ReplayFrame1(void)
     glGetError();
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(gShaderProgramMap[8]);
-    UpdateCurrentProgram(8);
+    UpdateCurrentProgramPerContext(8);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, gClientArrays[0]);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[1]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[0] + 12);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
-    glUniform1i(gUniformLocations[gCurrentProgram][0], 0);
-    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(0), 72);
-    UpdateClientArrayPointer(1, (const GLubyte *)GetBinaryData(80), 68);
-    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(160));
+}
+
+void ReplayFrame2(void)
+{
+    eglGetError();
+    glUniform1i(gUniformLocations[gCurrentProgramPerContext[gCurrentContext]][0], 0);
+    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(0), 80);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(80));
     glReadPixels(20, 20, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void *)gReadBuffer);
     glGetError();
     UpdateResourceIDBuffer(0, gVertexArrayMap[0]);
@@ -73,16 +78,16 @@ glDeleteVertexArrays(1, gResourceIDBuffer);
 glDeleteVertexArrays(1, gResourceIDBuffer);
 }
 
-void ReplayFrame2(void)
+void ReplayFrame3(void)
 {
     eglGetError();
     CreateProgram(11);
     CreateShader(GL_VERTEX_SHADER, 12);
     CreateShader(GL_FRAGMENT_SHADER, 13);
-    glShaderSource(gShaderProgramMap[12], 1, glShaderSource_string_0, (const GLint *)GetBinaryData(176));
+    glShaderSource(gShaderProgramMap[12], 1, glShaderSource_string_0, (const GLint *)GetBinaryData(96));
     glCompileShader(gShaderProgramMap[12]);
     glAttachShader(gShaderProgramMap[11], gShaderProgramMap[12]);
-    glShaderSource(gShaderProgramMap[13], 1, glShaderSource_string_1, (const GLint *)GetBinaryData(192));
+    glShaderSource(gShaderProgramMap[13], 1, glShaderSource_string_1, (const GLint *)GetBinaryData(112));
     glCompileShader(gShaderProgramMap[13]);
     glAttachShader(gShaderProgramMap[11], gShaderProgramMap[13]);
     glLinkProgram(gShaderProgramMap[11]);
@@ -95,20 +100,19 @@ void ReplayFrame2(void)
     UpdateTextureID(3, 0);
     glBindTexture(GL_TEXTURE_2D, gTextureMap[3]);
     glGetError();
-    glTexImage2D(GL_TEXTURE_2D, 0, 6407, 2, 2, 0, GL_RGB, GL_UNSIGNED_BYTE, (const GLubyte *)GetBinaryData(208));
+    glTexImage2D(GL_TEXTURE_2D, 0, 6407, 2, 2, 0, GL_RGB, GL_UNSIGNED_BYTE, (const GLubyte *)GetBinaryData(128));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 9728);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, 9728);
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(gShaderProgramMap[11]);
-    UpdateCurrentProgram(11);
+    UpdateCurrentProgramPerContext(11);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, gClientArrays[0]);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[1]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[0] + 12);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
-    glUniform1i(gUniformLocations[gCurrentProgram][0], 0);
-    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(224), 72);
-    UpdateClientArrayPointer(1, (const GLubyte *)GetBinaryData(304), 68);
-    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(384));
+    glUniform1i(gUniformLocations[gCurrentProgramPerContext[gCurrentContext]][0], 0);
+    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(144), 80);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(224));
     glReadPixels(108, 108, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void *)gReadBuffer);
     glGetError();
     UpdateResourceIDBuffer(0, gTextureMap[3]);
@@ -123,7 +127,7 @@ glDeleteVertexArrays(1, gResourceIDBuffer);
     glDeleteShader(gShaderProgramMap[13]);
 }
 
-void ReplayFrame3(void)
+void ReplayFrame4(void)
 {
     eglGetError();
     glGenBuffers(1, (GLuint *)gReadBuffer);
@@ -131,11 +135,11 @@ void ReplayFrame3(void)
     glBindBuffer(GL_ARRAY_BUFFER, gBufferMap[1]);
     CreateProgram(14);
     CreateShader(GL_VERTEX_SHADER, 15);
-    glShaderSource(gShaderProgramMap[15], 1, glShaderSource_string_2, (const GLint *)GetBinaryData(400));
+    glShaderSource(gShaderProgramMap[15], 1, glShaderSource_string_2, (const GLint *)GetBinaryData(240));
     glCompileShader(gShaderProgramMap[15]);
     glGetShaderiv(gShaderProgramMap[15], GL_COMPILE_STATUS, (GLint *)gReadBuffer);
     CreateShader(GL_FRAGMENT_SHADER, 16);
-    glShaderSource(gShaderProgramMap[16], 1, glShaderSource_string_3, (const GLint *)GetBinaryData(416));
+    glShaderSource(gShaderProgramMap[16], 1, glShaderSource_string_3, (const GLint *)GetBinaryData(256));
     glCompileShader(gShaderProgramMap[16]);
     glGetShaderiv(gShaderProgramMap[16], GL_COMPILE_STATUS, (GLint *)gReadBuffer);
     glAttachShader(gShaderProgramMap[14], gShaderProgramMap[15]);
@@ -150,9 +154,10 @@ void ReplayFrame3(void)
     glGetError();
     glGetProgramiv(gShaderProgramMap[14], GL_LINK_STATUS, (GLint *)gReadBuffer);
     glUseProgram(gShaderProgramMap[14]);
-    UpdateCurrentProgram(14);
+    UpdateCurrentProgramPerContext(14);
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 3, GL_UNSIGNED_BYTE, GL_FALSE, 1, 0);
+    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(272), 52);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glGetError();
     glDeleteProgram(gShaderProgramMap[14]);
@@ -171,7 +176,7 @@ void ResetReplayContext1(void)
 {
 }
 
-void ReplayFrame4(void)
+void ReplayFrame5(void)
 {
     eglGetError();
     glCompileShader(gShaderProgramMap[4]);
@@ -186,20 +191,48 @@ void ReplayFrame4(void)
     UpdateTextureID(3, 0);
     glBindTexture(GL_TEXTURE_2D, gTextureMap[3]);
     glGetError();
-    glTexImage2D(GL_TEXTURE_2D, 0, 6407, 2, 2, 0, GL_RGB, GL_UNSIGNED_BYTE, (const GLubyte *)GetBinaryData(432));
+    glTexImage2D(GL_TEXTURE_2D, 0, 6407, 2, 2, 0, GL_RGB, GL_UNSIGNED_BYTE, (const GLubyte *)GetBinaryData(336));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 9728);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, 9728);
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(gShaderProgramMap[5]);
-    UpdateCurrentProgram(5);
+    UpdateCurrentProgramPerContext(5);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, gClientArrays[0]);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[1]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[0] + 12);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
-    glUniform1i(gUniformLocations[gCurrentProgram][0], 0);
-    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(448), 72);
-    UpdateClientArrayPointer(1, (const GLubyte *)GetBinaryData(528), 68);
-    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(608));
+    glUniform1i(gUniformLocations[gCurrentProgramPerContext[gCurrentContext]][0], 0);
+    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(352), 80);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(432));
+    glReadPixels(108, 108, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void *)gReadBuffer);
+    glGetError();
+    glClear(GL_COLOR_BUFFER_BIT);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[0] + 12);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, gClientArrays[0]);
+    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(448), 80);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(528));
+    glReadPixels(108, 108, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void *)gReadBuffer);
+    glGetError();
+    glDisableVertexAttribArray(0);
+    glDisableVertexAttribArray(1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, gClientArrays[0]);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, gClientArrays[0]);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, gClientArrays[0]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[1]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[1]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, gClientArrays[0] + 12);
+    glEnableVertexAttribArray(1);
+    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(544), 80);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(624));
+    glReadPixels(108, 108, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void *)gReadBuffer);
+    glGetError();
+    glClear(GL_COLOR_BUFFER_BIT);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 48, gClientArrays[0]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 8, gClientArrays[0] + 12);
+    UpdateClientArrayPointer(0, (const GLubyte *)GetBinaryData(640), 156);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, (const GLubyte *)GetBinaryData(800));
     glReadPixels(108, 108, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, (void *)gReadBuffer);
     glGetError();
     // Skipping invalid call to glBindTexture with error: GL_INVALID_ENUM;
@@ -233,7 +266,7 @@ void ResetReplay(void)
 
     // Reset main context state
     glUseProgram(gShaderProgramMap[0]);
-    UpdateCurrentProgram(0);
+    UpdateCurrentProgramPerContext(0);
     glBindBuffer(GL_ARRAY_BUFFER, gBufferMap[0]);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, gBufferMap[0]);
     glBindTexture(GL_TEXTURE_2D, gTextureMap[2]);

@@ -6,6 +6,10 @@
 
 // State.cpp: Implements the State class, encapsulating raw GL state.
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "libANGLE/State.h"
 
 #include <string.h>
@@ -212,9 +216,14 @@ bool UpdateIndexedBufferBinding(const Context *context,
         ASSERT(!isBindingDirty);
         isBindingDirty = binding->get() != buffer || binding->getOffset() != offset ||
                          binding->getSize() != size;
-        if (isBindingDirty)
+        // If buffer changed, update everything otherwise update just the offset and size
+        if (binding->get() != buffer)
         {
             binding->set(context, buffer, offset, size);
+        }
+        else if (buffer != nullptr)
+        {
+            binding->assignOffsetAndSize(offset, size);
         }
     }
 
@@ -357,6 +366,7 @@ PrivateState::PrivateState(const Version &clientVersion,
       mFragmentShaderDerivativeHint(GL_NONE),
       mNearZ(0),
       mFarZ(0),
+      mGroupMarkerCount(0),
       mProvokingVertex(gl::ProvokingVertexConvention::LastVertexConvention),
       mActiveSampler(0),
       mPrimitiveRestart(false),
@@ -393,7 +403,8 @@ PrivateState::PrivateState(const Version &clientVersion,
       mRobustResourceInit(robustResourceInit),
       mProgramBinaryCacheEnabled(programBinaryCacheEnabled),
       mVertexArrayPrivate(nullptr),
-      mDebug(debug)
+      mDebug(debug),
+      mVertexArrayHandleAllocator(IMPLEMENTATION_MAX_OBJECT_HANDLES)
 {}
 
 PrivateState::~PrivateState() = default;
@@ -489,6 +500,7 @@ void PrivateState::initializeForCapture(const Context *context)
 void PrivateState::reset()
 {
     mClipDistancesEnabled.reset();
+    mVertexArrayMap.clear();
 }
 
 void PrivateState::setColorClearValue(float red, float green, float blue, float alpha)
@@ -530,11 +542,6 @@ void PrivateState::setColorMask(bool red, bool green, bool blue, bool alpha)
         mPLSDeferredColorMasks = mBlendStateExt.expandColorMaskValue(red, green, blue, alpha);
         return;
     }
-
-    mBlendState.colorMaskRed   = red;
-    mBlendState.colorMaskGreen = green;
-    mBlendState.colorMaskBlue  = blue;
-    mBlendState.colorMaskAlpha = alpha;
 
     mBlendStateExt.setColorMask(red, green, blue, alpha);
     mDirtyBits.set(state::DIRTY_BIT_COLOR_MASK);
@@ -689,10 +696,8 @@ void PrivateState::setBlend(bool enabled)
         return;
     }
 
-    if (mSetBlendIndexedInvoked || mBlendState.blend != enabled)
+    if (mSetBlendIndexedInvoked || mBlendStateExt.getEnabledMask().test(0) != enabled)
     {
-        mBlendState.blend = enabled;
-
         mSetBlendIndexedInvoked = false;
         mBlendStateExt.setEnabled(enabled);
         mDirtyBits.set(state::DIRTY_BIT_BLEND_ENABLED);
@@ -731,17 +736,14 @@ void PrivateState::setBlendFactors(GLenum sourceRGB,
                                    GLenum sourceAlpha,
                                    GLenum destAlpha)
 {
-    if (!mSetBlendFactorsIndexedInvoked && mBlendState.sourceBlendRGB == sourceRGB &&
-        mBlendState.destBlendRGB == destRGB && mBlendState.sourceBlendAlpha == sourceAlpha &&
-        mBlendState.destBlendAlpha == destAlpha)
+    if (!mSetBlendFactorsIndexedInvoked &&
+        mBlendStateExt.getSrcColorIndexed(0) == FromGLenum<BlendFactorType>(sourceRGB) &&
+        mBlendStateExt.getDstColorIndexed(0) == FromGLenum<BlendFactorType>(destRGB) &&
+        mBlendStateExt.getSrcAlphaIndexed(0) == FromGLenum<BlendFactorType>(sourceAlpha) &&
+        mBlendStateExt.getDstAlphaIndexed(0) == FromGLenum<BlendFactorType>(destAlpha))
     {
         return;
     }
-
-    mBlendState.sourceBlendRGB   = sourceRGB;
-    mBlendState.destBlendRGB     = destRGB;
-    mBlendState.sourceBlendAlpha = sourceAlpha;
-    mBlendState.destBlendAlpha   = destAlpha;
 
     if (mNoSimultaneousConstantColorAndAlphaBlendFunc)
     {
@@ -815,12 +817,10 @@ void PrivateState::setBlendColor(float red, float green, float blue, float alpha
 
 void PrivateState::setBlendEquation(GLenum rgbEquation, GLenum alphaEquation)
 {
-    if (mSetBlendEquationsIndexedInvoked || mBlendState.blendEquationRGB != rgbEquation ||
-        mBlendState.blendEquationAlpha != alphaEquation)
+    if (mSetBlendEquationsIndexedInvoked ||
+        mBlendStateExt.getEquationColorIndexed(0) != FromGLenum<BlendEquationType>(rgbEquation) ||
+        mBlendStateExt.getEquationAlphaIndexed(0) != FromGLenum<BlendEquationType>(alphaEquation))
     {
-        mBlendState.blendEquationRGB   = rgbEquation;
-        mBlendState.blendEquationAlpha = alphaEquation;
-
         mSetBlendEquationsIndexedInvoked = false;
         mBlendStateExt.setEquations(rgbEquation, alphaEquation);
         mDirtyBits.set(state::DIRTY_BIT_BLEND_EQUATIONS);
@@ -953,6 +953,16 @@ void PrivateState::setPolygonOffsetFill(bool enabled)
     {
         mRasterizer.polygonOffsetFill = enabled;
         mDirtyBits.set(state::DIRTY_BIT_POLYGON_OFFSET_FILL_ENABLED);
+    }
+}
+
+void PrivateState::setFetchPerSample(bool enabled)
+{
+    if (mFetchPerSample != enabled)
+    {
+        mFetchPerSample = enabled;
+        mDirtyBits.set(state::DIRTY_BIT_EXTENDED);
+        mExtendedDirtyBits.set(state::EXTENDED_DIRTY_BIT_FETCH_PER_SAMPLE_ENABLED);
     }
 }
 
@@ -1551,7 +1561,7 @@ void PrivateState::setEnableFeature(GLenum feature, bool enabled)
             mShadingRatePreserveAspectRatio = enabled;
             return;
         case GL_FETCH_PER_SAMPLE_ARM:
-            mFetchPerSample = enabled;
+            setFetchPerSample(enabled);
             return;
         default:
             break;
@@ -2378,6 +2388,43 @@ VertexArrayID PrivateState::getVertexArrayId() const
     return mVertexArrayPrivate->id();
 }
 
+void PrivateState::setVertexAttribFormat(GLuint attribIndex,
+                                         GLint size,
+                                         VertexAttribType type,
+                                         bool normalized,
+                                         bool pureInteger,
+                                         GLuint relativeOffset)
+{
+    mVertexArrayPrivate->setVertexAttribFormat(attribIndex, size, type, normalized, pureInteger,
+                                               relativeOffset);
+    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
+}
+
+void PrivateState::setVertexAttribBinding(GLuint attribIndex, GLuint bindingIndex)
+{
+    mVertexArrayPrivate->setVertexAttribBinding(attribIndex, bindingIndex);
+    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
+}
+
+void PrivateState::setVertexBindingDivisor(GLuint bindingIndex, GLuint divisor)
+{
+    mVertexArrayPrivate->setVertexBindingDivisor(bindingIndex, divisor);
+    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
+}
+
+void PrivateState::setEnableVertexAttribArray(unsigned int attribNum, bool enabled)
+{
+    mVertexArrayPrivate->enableAttribute(attribNum, enabled);
+    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
+}
+
+void PrivateState::setVertexAttribDivisor(GLuint index, GLuint divisor)
+{
+    mVertexArrayPrivate->setVertexAttribDivisor(index, divisor);
+    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
+}
+
+// State implementation.
 State::State(const State *shareContextState,
              egl::ShareGroup *shareGroup,
              TextureManager *shareTextures,
@@ -2759,6 +2806,7 @@ void State::detachTexture(Context *context, const TextureMap &zeroTextures, Text
             bindingImageUnit.layer   = 0;
             bindingImageUnit.access  = GL_READ_ONLY;
             bindingImageUnit.format  = GL_R32UI;
+            mDirtyBits.set(state::DIRTY_BIT_IMAGE_BINDINGS);
         }
     }
 
@@ -3026,30 +3074,6 @@ void State::bindVertexBuffer(const Context *context,
                              GLsizei stride)
 {
     getVertexArray()->bindVertexBuffer(context, bindingIndex, boundBuffer, offset, stride);
-    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
-}
-
-void PrivateState::setVertexAttribFormat(GLuint attribIndex,
-                                         GLint size,
-                                         VertexAttribType type,
-                                         bool normalized,
-                                         bool pureInteger,
-                                         GLuint relativeOffset)
-{
-    mVertexArrayPrivate->setVertexAttribFormat(attribIndex, size, type, normalized, pureInteger,
-                                               relativeOffset);
-    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
-}
-
-void PrivateState::setVertexAttribBinding(GLuint attribIndex, GLuint bindingIndex)
-{
-    mVertexArrayPrivate->setVertexAttribBinding(attribIndex, bindingIndex);
-    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
-}
-
-void PrivateState::setVertexBindingDivisor(GLuint bindingIndex, GLuint divisor)
-{
-    mVertexArrayPrivate->setVertexBindingDivisor(bindingIndex, divisor);
     mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
 }
 
@@ -3359,18 +3383,6 @@ angle::Result State::detachBuffer(Context *context, const Buffer *buffer)
     return angle::Result::Continue;
 }
 
-void PrivateState::setEnableVertexAttribArray(unsigned int attribNum, bool enabled)
-{
-    mVertexArrayPrivate->enableAttribute(attribNum, enabled);
-    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
-}
-
-void PrivateState::setVertexAttribDivisor(GLuint index, GLuint divisor)
-{
-    mVertexArrayPrivate->setVertexAttribDivisor(index, divisor);
-    mDirtyObjects.set(state::DIRTY_OBJECT_VERTEX_ARRAY);
-}
-
 const void *State::getVertexAttribPointer(unsigned int attribNum) const
 {
     return getVertexArray()->getVertexAttribute(attribNum).pointer;
@@ -3670,10 +3682,11 @@ void State::getPointerv(const Context *context, GLenum pname, void **params) con
         case GL_COLOR_ARRAY_POINTER:
         case GL_TEXTURE_COORD_ARRAY_POINTER:
         case GL_POINT_SIZE_ARRAY_POINTER_OES:
-            QueryVertexAttribPointerv(getVertexArray()->getVertexAttribute(
-                                          context->vertexArrayIndex(ParamToVertexArrayType(pname))),
-                                      GL_VERTEX_ATTRIB_ARRAY_POINTER, params);
-            return;
+        {
+            const int index = context->vertexArrayIndex(ParamToVertexArrayType(pname));
+            *params = const_cast<void *>(getVertexArray()->getVertexAttribute(index).pointer);
+            break;
+        }
         case GL_BLOB_CACHE_GET_FUNCTION_ANGLE:
             *params = reinterpret_cast<void *>(getBlobCacheCallbacks().getFunction);
             break;
@@ -3689,7 +3702,7 @@ void State::getPointerv(const Context *context, GLenum pname, void **params) con
     }
 }
 
-void State::getIntegeri_v(const Context *context, GLenum target, GLuint index, GLint *data) const
+void State::getIntegeri_v(GLenum target, GLuint index, GLint *data) const
 {
     switch (target)
     {

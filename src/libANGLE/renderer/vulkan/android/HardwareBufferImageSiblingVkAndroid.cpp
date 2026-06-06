@@ -155,6 +155,53 @@ HardwareBufferImageSiblingVkAndroid::HardwareBufferImageSiblingVkAndroid(EGLClie
 
 HardwareBufferImageSiblingVkAndroid::~HardwareBufferImageSiblingVkAndroid() {}
 
+void CheckFormatSupport(
+    vk::Renderer *renderer,
+    const VkAndroidHardwareBufferFormatPropertiesANDROID &bufferFormatProperties,
+    const uint64_t ahbUsage,
+    bool *externalFormatHasNecessaryFormatSupport,
+    bool *formatHasNecessaryFormatSupport)
+{
+    *externalFormatHasNecessaryFormatSupport =
+        ((bufferFormatProperties.formatFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0);
+
+    if (((ahbUsage & AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) != 0) &&
+        (bufferFormatProperties.formatFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) == 0)
+    {
+        *externalFormatHasNecessaryFormatSupport = false;
+    }
+
+    if (bufferFormatProperties.format == VK_FORMAT_UNDEFINED)
+    {
+        *formatHasNecessaryFormatSupport = false;
+    }
+    else
+    {
+        angle::FormatID formatID = vk::GetFormatIDFromVkFormat(bufferFormatProperties.format);
+        const angle::Format &format = angle::Format::Get(formatID);
+
+        // For filterable formats, standard texture support checks are used (which include linear
+        // filtering). For non-filterable formats (e.g. integer or 32-bit float), filtering bits
+        // are omitted from the requirements.
+        //
+        // If the AHB is intended for a framebuffer, color attachment support is also required.
+        if (IsFilterableFormat(format))
+        {
+            *formatHasNecessaryFormatSupport =
+                (ahbUsage & AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) != 0
+                    ? HasFullTextureFormatSupport(renderer, formatID)
+                    : HasNonRenderableTextureFormatSupport(renderer, formatID);
+        }
+        else
+        {
+            *formatHasNecessaryFormatSupport =
+                (ahbUsage & AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) != 0
+                    ? HasNonFilterableTextureFormatSupport(renderer, formatID)
+                    : HasSampleOnlyTextureFormatSupport(renderer, formatID);
+        }
+    }
+}
+
 // Static
 egl::Error HardwareBufferImageSiblingVkAndroid::ValidateHardwareBuffer(
     vk::Renderer *renderer,
@@ -189,6 +236,15 @@ egl::Error HardwareBufferImageSiblingVkAndroid::ValidateHardwareBuffer(
         VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID;
     bufferFormatProperties.pNext = nullptr;
 
+    VkAndroidHardwareBufferFormatResolvePropertiesANDROID bufferFormatResolveProperties = {};
+    if (renderer->getFeatures().supportsExternalFormatResolve.enabled)
+    {
+        bufferFormatResolveProperties.sType =
+            VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_RESOLVE_PROPERTIES_ANDROID;
+        bufferFormatResolveProperties.pNext = nullptr;
+        vk::AddToPNextChain(&bufferFormatProperties, &bufferFormatResolveProperties);
+    }
+
     VkAndroidHardwareBufferPropertiesANDROID bufferProperties = {};
     bufferProperties.sType = VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID;
     bufferProperties.pNext = &bufferFormatProperties;
@@ -209,32 +265,31 @@ egl::Error HardwareBufferImageSiblingVkAndroid::ValidateHardwareBuffer(
     angle::android::GetANativeWindowBufferProperties(windowBuffer, &width, &height, &depth,
                                                      &pixelFormat, &usage);
 
-    if (bufferFormatProperties.format == VK_FORMAT_UNDEFINED)
+    //  https://registry.khronos.org/vulkan/specs/latest/man/html/VkAndroidHardwareBufferFormatPropertiesANDROID.html
+    //  "externalFormat [...] must not be zero."
+    ASSERT(bufferFormatProperties.externalFormat != 0);
+
+    bool externalFormatHasNecessaryFormatSupport;
+    bool formatHasNecessaryFormatSupport;
+
+    CheckFormatSupport(renderer, bufferFormatProperties, usage,
+                       &externalFormatHasNecessaryFormatSupport, &formatHasNecessaryFormatSupport);
+
+    if (!externalFormatHasNecessaryFormatSupport &&
+        (bufferFormatProperties.format == VK_FORMAT_UNDEFINED))
     {
-        ASSERT(bufferFormatProperties.externalFormat != 0);
-        // We must have an external format, check that it supports texture sampling
-        if (!(bufferFormatProperties.formatFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
-        {
-            std::ostringstream err;
-            err << "Sampling from AHardwareBuffer externalFormat 0x" << std::hex
-                << bufferFormatProperties.externalFormat << " is unsupported.";
-            return egl::Error(EGL_BAD_PARAMETER, err.str());
-        }
+        std::ostringstream err;
+        err << "Sampling from AHardwareBuffer externalFormat 0x" << std::hex
+            << bufferFormatProperties.externalFormat << " is unsupported.";
+        return egl::Error(EGL_BAD_PARAMETER, err.str());
     }
-    else
+
+    if (!externalFormatHasNecessaryFormatSupport && !formatHasNecessaryFormatSupport)
     {
-        angle::FormatID formatID = vk::GetFormatIDFromVkFormat(bufferFormatProperties.format);
-        const bool hasNecessaryFormatSupport =
-            (usage & AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) != 0
-                ? HasFullTextureFormatSupport(renderer, formatID)
-                : HasNonRenderableTextureFormatSupport(renderer, formatID);
-        if (!hasNecessaryFormatSupport)
-        {
-            std::ostringstream err;
-            err << "AHardwareBuffer format " << bufferFormatProperties.format
-                << " does not support enough features to use as a texture.";
-            return egl::Error(EGL_BAD_PARAMETER, err.str());
-        }
+        std::ostringstream err;
+        err << "AHardwareBuffer format " << bufferFormatProperties.format
+            << " does not support enough features to use as a texture.";
+        return egl::Error(EGL_BAD_PARAMETER, err.str());
     }
 
     if (attribs.getAsInt(EGL_PROTECTED_CONTENT_EXT, EGL_FALSE) == EGL_TRUE)
@@ -298,7 +353,19 @@ angle::Result HardwareBufferImageSiblingVkAndroid::initImpl(DisplayVk *displayVk
     ANGLE_VK_TRY(displayVk, vkGetAndroidHardwareBufferPropertiesANDROID(device, hardwareBuffer,
                                                                         &bufferProperties));
 
-    const bool isExternal = bufferFormatProperties.format == VK_FORMAT_UNDEFINED;
+    bool externalFormatHasNecessaryFormatSupport;
+    bool formatHasNecessaryFormatSupport;
+
+    CheckFormatSupport(renderer, bufferFormatProperties, mUsage,
+                       &externalFormatHasNecessaryFormatSupport, &formatHasNecessaryFormatSupport);
+
+    ASSERT(formatHasNecessaryFormatSupport || externalFormatHasNecessaryFormatSupport);
+
+    const bool isExternal =
+        externalFormatHasNecessaryFormatSupport && !formatHasNecessaryFormatSupport;
+
+    ANGLE_VK_CHECK(displayVk, isExternal || bufferFormatProperties.format != VK_FORMAT_UNDEFINED,
+                   VK_ERROR_INITIALIZATION_FAILED);
 
     VkExternalFormatANDROID externalFormat = {};
     externalFormat.sType                   = VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID;
@@ -329,12 +396,16 @@ angle::Result HardwareBufferImageSiblingVkAndroid::initImpl(DisplayVk *displayVk
     bool isDepthOrStencilFormat      = imageFormat.hasDepthOrStencilBits();
     mFormat                          = gl::Format(vkFormat->getIntendedGLFormat());
 
+    // Some driver set colorAttachmentFormat but its not render-able. So check formatFeatures as
+    // well.
     bool externalRenderTargetSupported =
-        renderer->getFeatures().supportsExternalFormatResolve.enabled &&
-        bufferFormatResolveProperties.colorAttachmentFormat != VK_FORMAT_UNDEFINED;
+        isExternal && renderer->getFeatures().supportsExternalFormatResolve.enabled &&
+        bufferFormatResolveProperties.colorAttachmentFormat != VK_FORMAT_UNDEFINED &&
+        (bufferFormatProperties.formatFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) != 0;
+
     // Can assume based on us getting here already. The supportsYUVSamplerConversion
     // check below should serve as a backup otherwise.
-    bool externalTexturingSupported = true;
+    bool externalTexturingSupported = isExternal;
 
     // Query AHB description and do the following -
     // 1. Derive VkImageTiling mode based on AHB usage flags
@@ -403,7 +474,16 @@ angle::Result HardwareBufferImageSiblingVkAndroid::initImpl(DisplayVk *displayVk
     bool robustInitEnabled = false;
 
     mImage->setTilingMode(imageTilingMode);
+
     VkImageCreateFlags imageCreateFlags = AhbDescUsageToVkImageCreateFlags(ahbDescription);
+    if (renderer->getFeatures().supportsMultisampledRenderToSingleSampled.enabled &&
+        (usage &
+         (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0)
+    {
+        // We don't know if it will be used for MSRTSS or not, so always create with the bit
+        imageCreateFlags |= VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT;
+    }
+
     vk::YcbcrConversionDesc conversionDesc{};
 
     if (isExternal)
@@ -417,6 +497,13 @@ angle::Result HardwareBufferImageSiblingVkAndroid::initImpl(DisplayVk *displayVk
                     bufferFormatProperties.formatFeatures);
 
             vkFormat = &renderer->getFormat(externalFormatID);
+            // mFormat based on pixelFormat may not actually render-able. But if we are here, the
+            // image is render-able with colorAttachmentFormat. So use colorAttachmentFormat to
+            // deduce mFormat, which is used by front end to decide if FBO is complete etc.
+            angle::FormatID colorAttachmentFormatID =
+                vk::GetFormatIDFromVkFormat(bufferFormatResolveProperties.colorAttachmentFormat);
+            const vk::Format &colorAttachmentFormat = renderer->getFormat(colorAttachmentFormatID);
+            mFormat = gl::Format(colorAttachmentFormat.getIntendedGLFormat());
         }
         else
         {
@@ -454,21 +541,35 @@ angle::Result HardwareBufferImageSiblingVkAndroid::initImpl(DisplayVk *displayVk
     }
 
     const gl::TextureType textureType = AhbDescUsageToTextureType(ahbDescription, layerCount);
-    const angle::FormatID actualRenderableFormatID = vkFormat->getActualRenderableImageFormatID();
 
+    // If the renderer prefers to use the BGR565 format over RGB565 by default, the actual image
+    // format for a hardware buffer should be changed back to RGB565 so the corresponding image
+    // below is also created with the same format. Otherwise, errors will occur.
+    angle::FormatID intendedFormatID         = vkFormat->getIntendedFormatID();
+    angle::FormatID actualRenderableFormatID = vkFormat->getActualRenderableImageFormatID();
+    if (renderer->getFeatures().preferBGR565ToRGB565.enabled &&
+        intendedFormatID == angle::FormatID::R5G6B5_UNORM &&
+        actualRenderableFormatID == angle::FormatID::B5G6R5_UNORM)
+    {
+        actualRenderableFormatID = angle::FormatID::R5G6B5_UNORM;
+    }
+    // If VkExternalFormatANDROID::externalFormat is non-zero disallow format reinterpretability
+    vk::ImageFormatReinterpretability formatReinterpretability =
+        (externalFormat.externalFormat != 0)
+            ? vk::ImageFormatReinterpretability::None
+            : vk::ImageFormatReinterpretability::ColorspaceOverrides;
     VkImageFormatListCreateInfoKHR imageFormatListInfoStorage;
-    vk::ImageHelper::ImageListFormats imageListFormatsStorage;
+    vk::ImageHelper::ImageFormats imageFormats;
 
     const void *imageCreateInfoPNext = vk::ImageHelper::DeriveCreateInfoPNext(
-        displayVk, usage, actualRenderableFormatID, &externalMemoryImageCreateInfo,
-        &imageFormatListInfoStorage, &imageListFormatsStorage, &imageCreateFlags);
+        displayVk, actualRenderableFormatID, &externalMemoryImageCreateInfo,
+        &imageFormatListInfoStorage, &imageFormats, formatReinterpretability, &imageCreateFlags);
 
-    ANGLE_TRY(mImage->initExternal(displayVk, textureType, vkExtents,
-                                   vkFormat->getIntendedFormatID(), actualRenderableFormatID, 1,
-                                   usage, imageCreateFlags, vk::ImageLayout::ExternalPreInitialized,
-                                   imageCreateInfoPNext, gl::LevelIndex(0), mLevelCount, layerCount,
-                                   robustInitEnabled, hasProtectedContent(), conversionDesc,
-                                   nullptr));
+    ANGLE_TRY(mImage->initExternal(
+        displayVk, textureType, vkExtents, intendedFormatID, actualRenderableFormatID, 1, usage,
+        imageCreateFlags, vk::ImageAccess::ExternalPreInitialized, imageCreateInfoPNext,
+        gl::LevelIndex(0), mLevelCount, layerCount, robustInitEnabled, hasProtectedContent(),
+        vk::TileMemory::Prohibited, conversionDesc, nullptr, formatReinterpretability));
 
     VkImportAndroidHardwareBufferInfoANDROID importHardwareBufferInfo = {};
     importHardwareBufferInfo.sType  = VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
@@ -511,10 +612,15 @@ angle::Result HardwareBufferImageSiblingVkAndroid::initImpl(DisplayVk *displayVk
                                                           kColorRenderableRequiredBits) ||
                       renderer->hasImageFormatFeatureBits(actualRenderableFormatID,
                                                           kDepthStencilRenderableRequiredBits);
-        constexpr uint32_t kTextureableRequiredBits =
-            VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        uint32_t textureableRequiredBits = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+
+        // For filterable formats, require linear filtering support.
+        if (IsFilterableFormat(imageFormat))
+        {
+            textureableRequiredBits |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        }
         mTextureable =
-            renderer->hasImageFormatFeatureBits(actualRenderableFormatID, kTextureableRequiredBits);
+            renderer->hasImageFormatFeatureBits(actualRenderableFormatID, textureableRequiredBits);
     }
 
     return angle::Result::Continue;

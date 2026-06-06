@@ -11,6 +11,10 @@
 #ifndef LIBANGLE_CONTEXT_H_
 #define LIBANGLE_CONTEXT_H_
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_libc_calls
+#endif
+
 #include <mutex>
 #include <set>
 #include <string>
@@ -589,7 +593,6 @@ class StateCache final : angle::NonCopyable
     bool mCachedCanDraw;
 };
 
-using VertexArrayMap       = ResourceMap<VertexArray, VertexArrayID>;
 using QueryMap             = ResourceMap<Query, QueryID>;
 using TransformFeedbackMap = ResourceMap<TransformFeedback, TransformFeedbackID>;
 
@@ -625,12 +628,12 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     egl::Error unMakeCurrent(const egl::Display *display);
 
     // These create and destroy methods pass through to ResourceManager, which owns these objects.
-    BufferID createBuffer();
-    TextureID createTexture();
-    RenderbufferID createRenderbuffer();
-    ProgramPipelineID createProgramPipeline();
-    MemoryObjectID createMemoryObject();
-    SemaphoreID createSemaphore();
+    bool createBuffer(BufferID *outBuffer);
+    bool createTexture(TextureID *outTexture);
+    bool createRenderbuffer(RenderbufferID *outRenderbuffer);
+    bool createProgramPipeline(ProgramPipelineID *outProgramPipeline);
+    bool createMemoryObject(MemoryObjectID *outMemoryObject);
+    bool createSemaphore(SemaphoreID *outSemaphore);
 
     void deleteBuffer(BufferID buffer);
     void deleteTexture(TextureID texture);
@@ -652,7 +655,6 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
 
     Framebuffer *getFramebuffer(FramebufferID handle) const;
     Renderbuffer *getRenderbuffer(RenderbufferID handle) const;
-    VertexArray *getVertexArray(VertexArrayID handle) const;
     Sampler *getSampler(SamplerID handle) const;
     Query *getOrCreateQuery(QueryID handle, QueryType type);
     Query *getQuery(QueryID handle) const;
@@ -667,7 +669,6 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
 
     Compiler *getCompiler() const;
 
-    bool isVertexArrayGenerated(VertexArrayID vertexArray) const;
     bool isTransformFeedbackGenerated(TransformFeedbackID transformFeedback) const;
 
     bool isZeroTextureBound(TextureType textureType) const;
@@ -682,7 +683,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     void getVertexAttribivImpl(GLuint index, GLenum pname, GLint *params) const;
 
     // Framebuffers are owned by the Context, so these methods do not pass through
-    FramebufferID createFramebuffer();
+    bool createFramebuffer(FramebufferID *outFramebuffer);
     void deleteFramebuffer(FramebufferID framebuffer);
 
     bool hasActiveTransformFeedback(ShaderProgramID program) const;
@@ -718,9 +719,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     size_t getExtensionStringCount() const;
 
     bool isExtensionRequestable(const char *name) const;
-    bool isExtensionDisablable(const char *name) const;
     size_t getRequestableExtensionStringCount() const;
-    void setExtensionEnabled(const char *name, bool enabled);
     void reinitializeAfterExtensionsChanged();
 
     rx::ContextImpl *getImplementation() const { return mImplementation.get(); }
@@ -728,7 +727,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     [[nodiscard]] bool getScratchBuffer(size_t requestedSizeBytes,
                                         angle::MemoryBuffer **scratchBufferOut) const;
     [[nodiscard]] bool getZeroFilledBuffer(size_t requstedSizeBytes,
-                                           angle::MemoryBuffer **zeroBufferOut) const;
+                                           const angle::MemoryBuffer **zeroBufferOut) const;
     angle::ScratchBuffer *getScratchBuffer() const;
 
     angle::Result prepareForCopyImage();
@@ -770,6 +769,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     const TextureCapsMap &getTextureCaps() const { return mState.getTextureCaps(); }
     const Extensions &getExtensions() const { return mState.getExtensions(); }
     const Limitations &getLimitations() const { return mState.getLimitations(); }
+    bool getExtensionsEnabled() const { return mExtensionsEnabled; }
     bool isGLES1() const;
 
     // To be used **only** directly by the entry points.
@@ -785,6 +785,8 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     void contextLostErrorOnBlockingCall(angle::EntryPoint entryPoint) const;
 
     ErrorSet *getMutableErrorSetForValidation() const { return &mErrors; }
+
+    void handleExhaustionError(angle::EntryPoint entryPoint);
 
     // Specific methods needed for validation.
     bool getQueryParameterInfo(GLenum pname, GLenum *type, unsigned int *numParams) const;
@@ -833,6 +835,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
 
     bool isWebGL() const { return mState.isWebGL(); }
     bool isWebGL1() const { return mState.isWebGL1(); }
+    bool isHardenedContext() const { return mHardenedContext; }
     const char *getRendererString() const { return mRendererString; }
 
     bool isValidBufferBinding(BufferBinding binding) const { return mValidBufferBindings[binding]; }
@@ -871,7 +874,10 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
 
     angle::FrameCapture *getFrameCapture() const { return mFrameCapture.get(); }
 
-    const VertexArrayMap &getVertexArraysForCapture() const { return mVertexArrayMap; }
+    const VertexArrayMap &getVertexArraysForCapture() const
+    {
+        return getPrivateState().getVertexArrayMap();
+    }
     const QueryMap &getQueriesForCapture() const { return mQueryMap; }
     const TransformFeedbackMap &getTransformFeedbacksForCapture() const
     {
@@ -941,19 +947,16 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     // Needed by capture serialization logic that works with a "const" Context pointer.
     void finishImmutable() const;
 
-    const angle::PerfMonitorCounterGroups &getPerfMonitorCounterGroups() const;
-
-    // Ends the currently active pixel local storage session with GL_STORE_OP_STORE on all planes.
-    void endPixelLocalStorageImplicit();
+    const angle::PerfMonitorCounterGroupsInfo &getPerfMonitorCounterGroups() const;
 
     bool areBlobCacheFuncsSet() const;
 
     size_t getMemoryUsage() const;
 
-    // Only used by vulkan backend.
     void onSwapChainImageChanged() const { mDefaultFramebuffer->onSwapChainImageChanged(); }
     void onBufferChanged(const Buffer *buffer,
                          const angle::SubjectMessage message,
+                         bool isUsedInTransformFeedback,
                          VertexArrayBufferBindingMask vertexArrayBufferBindingMask) const
     {
         // Notify current vertex array of the buffer changed. Note that other vertex arrays of this
@@ -965,6 +968,10 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
             mState.mVertexArray->onBufferChanged(this, buffer, message,
                                                  vertexArrayBufferBindingMask);
         }
+        if (isUsedInTransformFeedback && message == angle::SubjectMessage::SubjectChanged)
+        {
+            invalidateTransformFeedbackCapacities(buffer);
+        }
     }
 
     AttributesMask getActiveBufferedAttribsMask() const;
@@ -975,6 +982,16 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     GLint64 getNonInstancedVertexElementLimit() const;
     GLint64 getInstancedVertexElementLimit() const;
     void onActiveTransformFeedbackChange();
+
+    bool retainIdUntilObjectDestroyed() const;
+
+    void onBufferDestroy(const Buffer *buffer) const;
+    void onTextureDestroy(const Texture *texture) const;
+    void onRenderbufferDestroy(const Renderbuffer *renderBuffer) const;
+    void onSamplerDestroy(const Sampler *sampler) const;
+    void onSyncDestroy(const Sync *sync) const;
+    void onFramebufferDestroy(const Framebuffer *framebuffer) const;
+    void onProgramPipelineDestroy(const ProgramPipeline *programPipeline) const;
 
   private:
     void initializeDefaultResources();
@@ -1012,6 +1029,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     egl::Error setDefaultFramebuffer(egl::Surface *drawSurface, egl::Surface *readSurface);
     egl::Error unsetDefaultFramebuffer();
 
+    const char *makeStaticString(const std::string &str);
     void initRendererString();
     void initVendorString();
     void initVersionStrings();
@@ -1023,6 +1041,14 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
 
     gl::LabeledObject *getLabeledObject(GLenum identifier, GLuint name) const;
     gl::LabeledObject *getLabeledObjectFromPtr(const void *ptr) const;
+
+    angle::Result readPixelsImpl(GLint x,
+                                 GLint y,
+                                 GLsizei width,
+                                 GLsizei height,
+                                 GLenum format,
+                                 GLenum type,
+                                 void *pixels);
 
     void setUniform1iImpl(Program *program,
                           UniformLocation location,
@@ -1039,6 +1065,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     void updateActiveAttribsMaskIfNeeded() const;
 
     void endTilingImplicit();
+    void invalidateTransformFeedbackCapacities(const Buffer *buffer) const;
 
     State mState;
     bool mShared;
@@ -1073,12 +1100,15 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     QueryMap mQueryMap;
     HandleAllocator mQueryHandleAllocator;
 
-    VertexArrayMap mVertexArrayMap;
-    HandleAllocator mVertexArrayHandleAllocator;
-
     TransformFeedbackMap mTransformFeedbackMap;
     HandleAllocator mTransformFeedbackHandleAllocator;
 
+    // Some GL queries return a "static" string, which ANGLE interprets as a string that doesn't
+    // need to be deallocated by the application but which automatically gets freed on context
+    // destruction, following mesa.  In typical drivers, these strings are calculated once and never
+    // change and so could have been std::string, but ANGLE_request_extension makes it such that
+    // some strings do change and so the "static string cache" is used to store the backing for
+    // these pointers.
     const char *mVendorString;
     const char *mVersionString;
     const char *mShadingLanguageString;
@@ -1087,6 +1117,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     std::vector<const char *> mExtensionStrings;
     const char *mRequestableExtensionString;
     std::vector<const char *> mRequestableExtensionStrings;
+    std::set<std::string> mStaticStrings;
 
     // GLES1 renderer state
     std::unique_ptr<GLES1Renderer> mGLES1Renderer;
@@ -1098,7 +1129,9 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     egl::Surface *mCurrentReadSurface;
     egl::Display *mDisplay;
     const bool mWebGLContext;
+    const bool mHardenedContext;
     bool mBufferAccessValidationEnabled;
+    bool mRequiresRobustBehavior;
     const bool mExtensionsEnabled;
     MemoryProgramCache *mMemoryProgramCache;
     MemoryShaderCache *mMemoryShaderCache;
@@ -1144,6 +1177,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     OverlayType mOverlay;
 
     bool mIsDestroyed;
+    bool mDestroyedManagers;
 
     std::unique_ptr<Framebuffer> mDefaultFramebuffer;
 };

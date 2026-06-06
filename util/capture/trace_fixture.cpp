@@ -7,10 +7,15 @@
 //   Common code for the ANGLE trace replays.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "trace_fixture.h"
 
 #include "angle_trace_gl.h"
 
+#include <filesystem>
 #include <string>
 
 namespace
@@ -32,8 +37,9 @@ void UpdateResourceMapPerContext(GLuint **resourceArray,
     resourceArray[contextId][id] = returnedID;
 }
 
-uint32_t gMaxContexts                  = 0;
+uint32_t gMaxContexts                  = 1;
 angle::TraceCallbacks *gTraceCallbacks = nullptr;
+std::vector<std::string> *gRequestedExtensions = nullptr;
 
 EGLClientBuffer GetClientBuffer(EGLenum target, uintptr_t key)
 {
@@ -68,10 +74,37 @@ ValidateSerializedStateCallback gValidateSerializedStateCallback;
 std::unordered_map<GLuint, std::vector<GLint>> gInternalUniformLocationsMap;
 
 constexpr size_t kMaxClientArrays = 16;
+
+std::vector<std::string> *LoadRequestedExtensions()
+{
+    // Read in requested extensions if the file exists
+    constexpr const char *REQUESTED_EXTENSIONS_FILENAME = "angle_trace_requested_extensions";
+
+    std::filesystem::path tempDir     = std::filesystem::temp_directory_path();
+    std::filesystem::path extFilePath = tempDir / REQUESTED_EXTENSIONS_FILENAME;
+    std::ifstream extFile(extFilePath);
+    std::vector<std::string> *requestedExtensions = nullptr;
+
+    if (extFile.is_open())
+    {
+        requestedExtensions = new std::vector<std::string>();
+        std::string ext;
+        while (std::getline(extFile, ext))
+        {
+            requestedExtensions->push_back(ext);
+        }
+        extFile.close();
+        // Delete the file to prevent unexpected results in future runs
+        std::filesystem::remove(extFilePath);
+    }
+    return requestedExtensions;
+}
 }  // namespace
 
 GLint **gUniformLocations;
 GLuint gCurrentProgram = 0;
+GLuint gCurrentContext = 0;
+GLuint *gCurrentProgramPerContext;
 
 // TODO(jmadill): Hide from the traces. http://anglebug.com/42266223
 BlockIndexesMap gUniformBlockIndexes;
@@ -112,6 +145,18 @@ void UniformBlockBinding(GLuint program, GLuint uniformblockIndex, GLuint bindin
 void UpdateCurrentProgram(GLuint program)
 {
     gCurrentProgram = program;
+    // gCurrentContext will be zero for legacy traces
+    gCurrentProgramPerContext[0] = program;
+}
+
+void UpdateCurrentContext(GLuint context)
+{
+    gCurrentContext = context;
+}
+
+void UpdateCurrentProgramPerContext(GLuint program)
+{
+    gCurrentProgramPerContext[gCurrentContext] = program;
 }
 
 uint8_t *gBinaryData;
@@ -231,14 +276,6 @@ void InitializeReplay4(const char *binaryDataFileName,
                       maxTransformFeedback, maxVertexArray);
     gEGLSyncMap = AllocateZeroedValues<EGLSync>(maxEGLSyncID);
     gEGLDisplay = eglGetCurrentDisplay();
-
-    gMaxContexts              = maxContext + 1;
-    gFramebufferMapPerContext = new GLuint *[gMaxContexts];
-    memset(gFramebufferMapPerContext, 0, sizeof(GLuint *) * (gMaxContexts));
-    for (uint8_t i = 0; i < gMaxContexts; i++)
-    {
-        gFramebufferMapPerContext[i] = AllocateZeroedValues<GLuint>(maxFramebuffer);
-    }
 }
 
 void InitializeReplay3(const char *binaryDataFileName,
@@ -295,6 +332,7 @@ void InitializeReplay2(const char *binaryDataFileName,
                        uint32_t maxTransformFeedback,
                        uint32_t maxVertexArray)
 {
+    gMaxContexts = maxContext + 1;
     InitializeReplay(binaryDataFileName, maxClientArraySize, readBufferSize, maxBuffer, maxFenceNV,
                      maxFramebuffer, maxMemoryObject, maxProgramPipeline, maxQuery, maxRenderbuffer,
                      maxSampler, maxSemaphore, maxShaderProgram, maxTexture, maxTransformFeedback,
@@ -357,6 +395,17 @@ void InitializeReplay(const char *binaryDataFileName,
     memset(gUniformLocations, 0, sizeof(GLint *) * (maxShaderProgram + 1));
 
     gContextMap[0] = EGL_NO_CONTEXT;
+
+    gCurrentProgramPerContext = new GLuint[gMaxContexts];
+    gFramebufferMapPerContext = new GLuint *[gMaxContexts];
+    memset(gFramebufferMapPerContext, 0, sizeof(GLuint *) * (gMaxContexts));
+    for (uint8_t i = 0; i < gMaxContexts; i++)
+    {
+        gFramebufferMapPerContext[i] = AllocateZeroedValues<GLuint>(maxFramebuffer);
+    }
+
+    // Pull in requested extension list from file created by ANGLEPerfTest
+    gRequestedExtensions = LoadRequestedExtensions();
 }
 
 void FinishReplay()
@@ -386,11 +435,14 @@ void FinishReplay()
     delete[] gTransformFeedbackMap;
     delete[] gVertexArrayMap;
 
+    delete gRequestedExtensions;
+
     for (uint8_t i = 0; i < gMaxContexts; i++)
     {
         delete[] gFramebufferMapPerContext[i];
     }
     delete[] gFramebufferMapPerContext;
+    delete[] gCurrentProgramPerContext;
 
     if (gFrameCaptureBinaryData)
     {
@@ -634,19 +686,69 @@ GLuint CreateEGLImageResource(GLsizei width, GLsizei height)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     std::vector<GLubyte> pixels;
-    pixels.reserve(width * height * 3);
+    pixels.reserve(width * height * 4);
     for (int i = 0; i < width * height; i++)
     {
         pixels.push_back(61);
         pixels.push_back(220);
         pixels.push_back(132);
+        pixels.push_back(255);
     }
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE,
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
                  pixels.data());
 
     glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
     glBindTexture(GL_TEXTURE_2D, previousTexId);
     return stagingTexId;
+}
+
+void UpdateEGLImageData(GLuint imageID, GLsizei width, GLsizei height, const void *imageData)
+{
+    GLint restoreTexture;
+    GLint restoreAlignment;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &restoreTexture);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &restoreAlignment);
+
+    if (gEGLImageMap2[imageID] != nullptr)
+    {
+        // EGLImage already exists, update backing texture if there is imageData
+        GLuint textureID = gEGLImageMap2Resources[imageID];
+        if ((textureID != 0) && (imageData != nullptr))
+        {
+            glBindTexture(GL_TEXTURE_2D, textureID);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE,
+                            imageData);
+        }
+    }
+    else
+    {
+        // First eglImage binding, create eglImage and a staging texture for it
+        GLuint stagingTexture;
+        if (imageData != nullptr)
+        {
+            glGenTextures(1, &stagingTexture);
+            glBindTexture(GL_TEXTURE_2D, stagingTexture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                         imageData);
+        }
+        else
+        {
+            // Fallback is to use a static, solid green placeholder texture
+            stagingTexture = CreateEGLImageResource(width, height);
+        }
+
+        gEGLImageMap2Resources[imageID] = stagingTexture;
+        gEGLImageMap2[imageID] =
+            eglCreateImageKHR(gEGLDisplay, eglGetCurrentContext(), EGL_GL_TEXTURE_2D,
+                              reinterpret_cast<EGLClientBuffer>(stagingTexture), nullptr);
+    }
+
+    glPixelStorei(GL_UNPACK_ALIGNMENT, restoreAlignment);
+    glBindTexture(GL_TEXTURE_2D, restoreTexture);
 }
 
 void CreateEGLImage(EGLDisplay dpy,
@@ -660,10 +762,10 @@ void CreateEGLImage(EGLDisplay dpy,
 {
     if (target == EGL_NATIVE_BUFFER_ANDROID || buffer == 0)
     {
-        // If this image was created from an AHB or the backing resource was not
-        // captured, create a new GL texture during replay to use instead.
-        // Substituting a GL texture for an AHB allows the trace to run on
-        // non-Android systems.
+        // If image was created from an AHB or the backing resource wasn't captured, create a new
+        // texture to use instead, which will be filled in an UpdateEGLImageData call we insert just
+        // before the bind call. Substituting a regular texture for the AHB allows the trace to run
+        // on non-Android systems.
         gEGLImageMap2Resources[imageID] = CreateEGLImageResource(width, height);
         gEGLImageMap2[imageID]          = eglCreateImage(
             dpy, eglGetCurrentContext(), EGL_GL_TEXTURE_2D,
@@ -685,6 +787,8 @@ void CreateEGLImageKHR(EGLDisplay dpy,
                        GLsizei height,
                        GLuint imageID)
 {
+    // This function is nearly identical to CreateEGLImage() above, but remains separated
+    // because of a unique function signature. See comments above.
     if (target == EGL_NATIVE_BUFFER_ANDROID || buffer == 0)
     {
         gEGLImageMap2Resources[imageID] = CreateEGLImageResource(width, height);
@@ -742,11 +846,34 @@ void CreateNativeClientBufferANDROID(const EGLint *attrib_list, uintptr_t client
     gClientBufferMap[clientBuffer] = eglCreateNativeClientBufferANDROID(attrib_list);
 }
 
+// The test harness can set specific extensions, but only for the main context
+// so enable the same set of extensions for each side-context.
+void EnableSideContextExtensions(GLuint contextID)
+{
+    if (gRequestedExtensions)
+    {
+        // Change to newly-created side-context
+        eglMakeCurrent(NULL, NULL, NULL, gContextMap2[contextID]);
+        for (auto &ext : *gRequestedExtensions)
+        {
+            glRequestExtensionANGLE(ext.c_str());
+        }
+        // Switch back to main context
+        eglMakeCurrent(NULL, NULL, NULL, gContextMap2[gShareContextId]);
+    }
+}
+
 void CreateContext(GLuint contextID)
 {
     EGLContext shareContext = gContextMap2[gShareContextId];
     EGLContext context      = eglCreateContext(nullptr, nullptr, shareContext, nullptr);
     gContextMap2[contextID] = context;
+
+    // Extensions set using --request-extensions must be propagated to side-contexts
+    if (gRequestedExtensions)
+    {
+        EnableSideContextExtensions(contextID);
+    }
 }
 
 void SetCurrentContextID(GLuint id)

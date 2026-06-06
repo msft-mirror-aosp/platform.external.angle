@@ -16,6 +16,10 @@
 #ifndef COMPILER_TRANSLATOR_INTERMNODE_H_
 #define COMPILER_TRANSLATOR_INTERMNODE_H_
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "GLSLANG/ShaderLang.h"
 
 #include <algorithm>
@@ -114,6 +118,10 @@ class TIntermNode : angle::NonCopyable
     // Replace a child node. Return true if |original| is a child
     // node and it is replaced; otherwise, return false.
     virtual bool replaceChildNode(TIntermNode *original, TIntermNode *replacement) = 0;
+
+    // True if executing the expression represented by this node is safe to execute even if it's
+    // inside a short-circuited expression's branch that's not taken.
+    virtual bool isSafeToExecuteInShortCircuit() const { return false; }
 
     TIntermNode *getAsNode() { return this; }
 
@@ -288,12 +296,14 @@ class TIntermSymbol : public TIntermTyped
   public:
     TIntermSymbol(const TVariable *variable);
 
-    TIntermTyped *deepCopy() const override { return new TIntermSymbol(*this); }
+    TIntermSymbol *deepCopy() const override { return new TIntermSymbol(*this); }
 
     bool hasConstantValue() const override;
     const TConstantUnion *getConstantValue() const override;
 
     bool hasSideEffects() const override { return false; }
+
+    bool isSafeToExecuteInShortCircuit() const override { return true; }
 
     const TType &getType() const override;
 
@@ -355,6 +365,8 @@ class TIntermConstantUnion : public TIntermExpression
     const TConstantUnion *getConstantValue() const override;
 
     bool hasSideEffects() const override { return false; }
+
+    bool isSafeToExecuteInShortCircuit() const override { return true; }
 
     int getIConst(size_t index) const
     {
@@ -435,6 +447,8 @@ class TIntermOperator : public TIntermExpression
 
     bool hasSideEffects() const override { return isAssignment(); }
 
+    bool isShortCircuitNeeded() const;
+
   protected:
     TIntermOperator(TOperator op) : TIntermExpression(TType(EbtFloat, EbpUndefined)), mOp(op) {}
     TIntermOperator(TOperator op, const TType &type) : TIntermExpression(type), mOp(op) {}
@@ -461,6 +475,8 @@ class TIntermSwizzle : public TIntermExpression
     bool replaceChildNode(TIntermNode *original, TIntermNode *replacement) override;
 
     bool hasSideEffects() const override { return mOperand->hasSideEffects(); }
+
+    bool isSafeToExecuteInShortCircuit() const override;
 
     TIntermTyped *getOperand() { return mOperand; }
     ImmutableString getOffsetsAsXYZW() const;
@@ -518,6 +534,8 @@ class TIntermBinary : public TIntermOperator
     {
         return isAssignment() || mLeft->hasSideEffects() || mRight->hasSideEffects();
     }
+
+    bool isSafeToExecuteInShortCircuit() const override;
 
     TIntermTyped *getLeft() const { return mLeft; }
     TIntermTyped *getRight() const { return mRight; }
@@ -647,6 +665,8 @@ class TIntermAggregate : public TIntermOperator, public TIntermAggregateBase
 
     bool hasSideEffects() const override;
 
+    bool isSafeToExecuteInShortCircuit() const override;
+
     TIntermTyped *fold(TDiagnostics *diagnostics) override;
 
     TIntermSequence *getSequence() override { return &mArguments; }
@@ -691,6 +711,7 @@ class TIntermBlock : public TIntermNode, public TIntermAggregateBase
   public:
     TIntermBlock() : TIntermNode(), mIsTreeRoot(false) {}
     TIntermBlock(std::initializer_list<TIntermNode *> stmts);
+    TIntermBlock(TIntermSequence &&stmts);
     ~TIntermBlock() override {}
 
     TIntermBlock *getAsBlock() override { return this; }

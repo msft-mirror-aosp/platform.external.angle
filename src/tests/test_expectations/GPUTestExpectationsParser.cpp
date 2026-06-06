@@ -4,6 +4,10 @@
 // found in the LICENSE file.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "GPUTestExpectationsParser.h"
 
 #include <stddef.h>
@@ -63,6 +67,7 @@ enum Token
     kConfigApple,
     kConfigQualcomm,
     kConfigARM,
+    kConfigSamsung,
     // build type
     kConfigRelease,
     kConfigDebug,
@@ -82,6 +87,7 @@ enum Token
     kConfigPixel4,
     kConfigPixel6,
     kConfigPixel7,
+    kConfigPixel10,
     kConfigFlipN2,
     kConfigMaliG710,
     kConfigGalaxyA23,
@@ -106,6 +112,8 @@ enum Token
     kConfigASan,
     kConfigTSan,
     kConfigUBSan,
+    // Translator
+    kConfigIR,
     // expectation
     kExpectationPass,
     kExpectationFail,
@@ -190,6 +198,7 @@ constexpr TokenInfo kTokenData[kNumberOfTokens] = {
     {"apple", GPUTestConfig::kConditionApple},
     {"qualcomm", GPUTestConfig::kConditionQualcomm},
     {"arm", GPUTestConfig::kConditionARM},
+    {"samsung", GPUTestConfig::kConditionSamsung},
     {"release", GPUTestConfig::kConditionRelease},
     {"debug", GPUTestConfig::kConditionDebug},
     {"d3d9", GPUTestConfig::kConditionD3D9},
@@ -206,6 +215,7 @@ constexpr TokenInfo kTokenData[kNumberOfTokens] = {
     {"pixel4orxl", GPUTestConfig::kConditionPixel4OrXL},
     {"pixel6", GPUTestConfig::kConditionPixel6},
     {"pixel7", GPUTestConfig::kConditionPixel7},
+    {"pixel10", GPUTestConfig::kConditionPixel10},
     {"flipn2", GPUTestConfig::kConditionFlipN2},
     {"malig710", GPUTestConfig::kConditionMaliG710},
     {"galaxya23", GPUTestConfig::kConditionGalaxyA23},
@@ -227,6 +237,7 @@ constexpr TokenInfo kTokenData[kNumberOfTokens] = {
     {"asan", GPUTestConfig::kConditionASan},
     {"tsan", GPUTestConfig::kConditionTSan},
     {"ubsan", GPUTestConfig::kConditionUBSan},
+    {"ir", GPUTestConfig::kConditionIR},
     {"pass", GPUTestConfig::kConditionNone, GPUTestExpectationsParser::kGpuTestPass},
     {"fail", GPUTestConfig::kConditionNone, GPUTestExpectationsParser::kGpuTestFail},
     {"flaky", GPUTestConfig::kConditionNone, GPUTestExpectationsParser::kGpuTestFlaky},
@@ -526,6 +537,7 @@ bool GPUTestExpectationsParser::parseLine(const GPUTestConfig *config,
             case kConfigApple:
             case kConfigQualcomm:
             case kConfigARM:
+            case kConfigSamsung:
             case kConfigRelease:
             case kConfigDebug:
             case kConfigD3D9:
@@ -542,6 +554,7 @@ bool GPUTestExpectationsParser::parseLine(const GPUTestConfig *config,
             case kConfigPixel4:
             case kConfigPixel6:
             case kConfigPixel7:
+            case kConfigPixel10:
             case kConfigFlipN2:
             case kConfigMaliG710:
             case kConfigGalaxyA23:
@@ -563,6 +576,7 @@ bool GPUTestExpectationsParser::parseLine(const GPUTestConfig *config,
             case kConfigASan:
             case kConfigTSan:
             case kConfigUBSan:
+            case kConfigIR:
                 // MODIFIERS, check each condition and add accordingly.
                 if (stage != kLineParserConfigs && stage != kLineParserBugID)
                 {

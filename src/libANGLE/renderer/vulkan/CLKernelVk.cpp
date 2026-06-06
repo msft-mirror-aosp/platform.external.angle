@@ -4,6 +4,11 @@
 // found in the LICENSE file.
 //
 // CLKernelVk.cpp: Implements the class methods for CLKernelVk.
+//
+
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_libc_calls
+#endif
 
 #include "common/PackedEnums.h"
 
@@ -12,17 +17,68 @@
 #include "libANGLE/renderer/vulkan/CLKernelVk.h"
 #include "libANGLE/renderer/vulkan/CLMemoryVk.h"
 #include "libANGLE/renderer/vulkan/CLProgramVk.h"
+#include "libANGLE/renderer/vulkan/cl_types.h"
 #include "libANGLE/renderer/vulkan/vk_wrapper.h"
 
 #include "libANGLE/CLBuffer.h"
 #include "libANGLE/CLContext.h"
+#include "libANGLE/CLDevice.h"
 #include "libANGLE/CLKernel.h"
 #include "libANGLE/CLProgram.h"
-#include "libANGLE/cl_utils.h"
+
 #include "spirv/unified1/NonSemanticClspvReflection.h"
+
+#include <algorithm>
 
 namespace rx
 {
+
+cl::Memory *GetCLKernelArgumentMemoryHandle(const CLKernelArgument &kernelArgument)
+{
+    if (!kernelArgument.used)
+    {
+        return nullptr;
+    }
+
+    return cl::Memory::Cast(static_cast<cl_mem>(kernelArgument.handle));
+}
+
+// Function to check if a kernel argument is read only. This will be used to insert appropriate
+// barriers in the command buffer. Ideally, we could use the kernel argument access qualifier to
+// determine read only attribute. For now, the query is based on the cl memory flags to keep the
+// existing functionality in tact.
+bool IsCLKernelArgumentReadonly(const CLKernelArgument &kernelArgument)
+{
+    // if not used, can safely assume readonly
+    if (!kernelArgument.used)
+    {
+        return true;
+    }
+
+    switch (kernelArgument.type)
+    {
+        case NonSemanticClspvReflectionArgumentPodUniform:
+        case NonSemanticClspvReflectionArgumentUniform:
+        case NonSemanticClspvReflectionArgumentPointerUniform:
+        case NonSemanticClspvReflectionArgumentUniformTexelBuffer:
+        case NonSemanticClspvReflectionConstantDataStorageBuffer:
+        {
+            return true;
+        }
+        case NonSemanticClspvReflectionArgumentStorageBuffer:
+        case NonSemanticClspvReflectionArgumentStorageTexelBuffer:
+        case NonSemanticClspvReflectionArgumentStorageImage:
+        case NonSemanticClspvReflectionArgumentSampledImage:
+        {
+            const cl::Memory *mem = cl::Memory::Cast(*static_cast<cl_mem *>(kernelArgument.handle));
+            return mem->getFlags().intersects(CL_MEM_READ_ONLY);
+        }
+        default:
+        {
+            return false;
+        }
+    }
+}
 
 CLKernelVk::CLKernelVk(const cl::Kernel &kernel,
                        std::string &name,
@@ -34,7 +90,8 @@ CLKernelVk::CLKernelVk(const cl::Kernel &kernel,
       mName(name),
       mAttributes(attributes),
       mArgs(args),
-      mPodBuffer(nullptr)
+      mPodBuffer(nullptr),
+      mLocalMemoryArgSizes(args.size(), 0)
 {
     mShaderProgramHelper.setShader(gl::ShaderType::Compute,
                                    mKernel.getProgram().getImpl<CLProgramVk>().getShaderModule());
@@ -82,11 +139,11 @@ angle::Result CLKernelVk::init()
                 descType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
                 break;
             case NonSemanticClspvReflectionArgumentUniform:
-            case NonSemanticClspvReflectionArgumentPointerUniform:
                 descType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
                 break;
             case NonSemanticClspvReflectionArgumentPodUniform:
             case NonSemanticClspvReflectionArgumentPodStorageBuffer:
+            case NonSemanticClspvReflectionArgumentPointerUniform:
             {
                 uint32_t newPodBufferSize = arg.podStorageBufferOffset + arg.podStorageBufferSize;
                 podBufferSize = newPodBufferSize > podBufferSize ? newPodBufferSize : podBufferSize;
@@ -94,13 +151,14 @@ angle::Result CLKernelVk::init()
                 {
                     continue;
                 }
-                descType = arg.type == NonSemanticClspvReflectionArgumentPodUniform
-                               ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-                               : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                descType = arg.type == NonSemanticClspvReflectionArgumentPodStorageBuffer
+                               ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                               : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
                 podFound = true;
                 break;
             }
             case NonSemanticClspvReflectionArgumentPodPushConstant:
+            case NonSemanticClspvReflectionArgumentPointerPushConstant:
                 // Get existing push constant range and see if we need to update
                 if (arg.pushConstOffset + arg.pushConstantSize > pcRange.offset + pcRange.size)
                 {
@@ -139,7 +197,7 @@ angle::Result CLKernelVk::init()
                 nullptr, cl::MemFlags(CL_MEM_READ_ONLY), podBufferSize, nullptr)));
     }
 
-    if (usesPrintf())
+    if (usesPrintf() && !usesPrintfBufferPointerPushConstant())
     {
         mDescriptorSetLayoutDescs[DescriptorSetIndex::Printf].addBinding(
             deviceProgramData->reflectionData.printfBufferStorage.binding,
@@ -159,19 +217,31 @@ angle::Result CLKernelVk::init()
         }
     }
 
-    // push constant setup
-    // push constant size must be multiple of 4
-    pcRange.size = roundUpPow2(pcRange.size, 4u);
+    // push constant range size and offset both need to be a multiple of 4
+    pcRange.size   = roundUpPow2(pcRange.size, 4u);
+    pcRange.offset = roundDownPow2(pcRange.offset, 4u);
+    mPipelineLayoutDesc.updatePushConstantRange(pcRange.stageFlags, pcRange.offset, pcRange.size);
+
     mPodArgumentPushConstants.resize(pcRange.size);
 
-    // push constant offset must be multiple of 4, round down to ensure this
-    pcRange.offset = roundDownPow2(pcRange.offset, 4u);
-
-    mPipelineLayoutDesc.updatePushConstantRange(pcRange.stageFlags, pcRange.offset, pcRange.size);
+    angle::EnumIterator<DescriptorSetIndex> layoutIndex(DescriptorSetIndex::LiteralSampler);
+    for (DescriptorSetIndex index : angle::AllEnums<DescriptorSetIndex>())
+    {
+        if (!getDescriptorSetLayoutDesc(index).empty())
+        {
+            ANGLE_CL_IMPL_TRY_ERROR(mContext->getDescriptorSetLayoutCache()->getDescriptorSetLayout(
+                                        mContext, getDescriptorSetLayoutDesc(index),
+                                        &getDescriptorSetLayouts()[*layoutIndex]),
+                                    CL_INVALID_OPERATION);
+            ASSERT(getDescriptorSetLayouts()[*layoutIndex]->valid());
+            ++layoutIndex;
+        }
+    }
+    ANGLE_CL_IMPL_TRY_ERROR(initPipelineLayout(), CL_INVALID_OPERATION);
 
     // initialize the descriptor pools
     // descriptor pools are setup as per their indices
-    return initializeDescriptorPools();
+    return mContext->initializeDescriptorPools(this);
 }
 
 angle::Result CLKernelVk::setArg(cl_uint argIndex, size_t argSize, const void *argValue)
@@ -185,7 +255,7 @@ angle::Result CLKernelVk::setArg(cl_uint argIndex, size_t argSize, const void *a
                 ASSERT(mPodArgumentPushConstants.size() >=
                        arg.pushConstantSize + arg.pushConstOffset);
                 arg.handle     = &mPodArgumentPushConstants[arg.pushConstOffset];
-                arg.handleSize = argSize;
+                arg.handleSize = std::min(argSize, static_cast<size_t>(arg.pushConstantSize));
                 if (argSize > 0 && argValue != nullptr)
                 {
                     // Copy the contents since app is free to delete/reassign the contents after
@@ -207,11 +277,18 @@ angle::Result CLKernelVk::setArg(cl_uint argIndex, size_t argSize, const void *a
             case NonSemanticClspvReflectionArgumentSampledImage:
             case NonSemanticClspvReflectionArgumentUniformTexelBuffer:
             case NonSemanticClspvReflectionArgumentStorageTexelBuffer:
+            case NonSemanticClspvReflectionArgumentPointerPushConstant:
+            case NonSemanticClspvReflectionArgumentPointerUniform:
                 ASSERT(argSize == sizeof(cl_mem *));
                 arg.handle     = *static_cast<const cl_mem *>(argValue);
                 arg.handleSize = argSize;
                 break;
             case NonSemanticClspvReflectionArgumentWorkgroup:
+                ASSERT(arg.workgroupBufferElemSize != 0);
+                mLocalMemoryArgSizes[argIndex] = argSize;
+                arg.handle                     = const_cast<void *>(argValue);
+                arg.handleSize                 = argSize;
+                break;
             default:
                 // Just store ptr and size (if we end up here)
                 arg.handle     = const_cast<void *>(argValue);
@@ -245,7 +322,8 @@ angle::Result CLKernelVk::createInfo(CLKernelImpl::Info *info) const
     for (auto i = 0u; i < ctx.getDevices().size(); ++i)
     {
         auto &workGroup     = info->workGroups[i];
-        const auto deviceVk = &ctx.getDevices()[i]->getImpl<CLDeviceVk>();
+        const auto device   = &ctx.getDevices()[i];
+        const auto deviceVk = &device->get()->getImpl<CLDeviceVk>();
         deviceProgramData   = mProgram->getDeviceProgramData(ctx.getDevices()[i]->getNative());
         if (deviceProgramData == nullptr)
         {
@@ -272,6 +350,16 @@ angle::Result CLKernelVk::createInfo(CLKernelImpl::Info *info) const
         else
         {
             workGroup.compileWorkGroupSize = {0, 0, 0};
+        }
+
+        if (device->get()->getInfo().khrSubgroups)
+        {
+            workGroup.subGroupSizeForNDRange =
+                mContext->getRenderer()->getPhysicalDeviceSubgroupProperties().subgroupSize;
+        }
+        else
+        {
+            workGroup.subGroupSizeForNDRange = 0;
         }
     }
 
@@ -323,6 +411,14 @@ angle::Result CLKernelVk::getOrCreateComputePipeline(vk::PipelineCacheAccess *pi
             case SpecConstantType::GlobalOffsetZ:
                 specConstantData.push_back(ndrange.globalWorkOffset[2]);
                 break;
+            case SpecConstantType::SubgroupMaxSize:
+            {
+                // We should only be here if cl_khr_subgroups is supported
+                ASSERT(device.getInfo().khrSubgroups);
+                specConstantData.push_back(
+                    mContext->getRenderer()->getPhysicalDeviceSubgroupProperties().subgroupSize);
+                break;
+            }
             default:
                 UNIMPLEMENTED();
                 continue;
@@ -369,6 +465,13 @@ bool CLKernelVk::usesPrintf() const
            NonSemanticClspvReflectionMayUsePrintf;
 }
 
+bool CLKernelVk::usesPrintfBufferPointerPushConstant() const
+{
+    return mProgram->getDeviceProgramData(mName.c_str())
+        ->reflectionData.pushConstants.contains(
+            NonSemanticClspvReflectionPrintfBufferPointerPushConstant);
+}
+
 angle::Result CLKernelVk::initializeDescriptorPools()
 {
     for (DescriptorSetIndex index : angle::AllEnums<DescriptorSetIndex>())
@@ -409,4 +512,18 @@ angle::Result CLKernelVk::allocateDescriptorSet(
 
     return angle::Result::Continue;
 }
+
+size_t CLKernelVk::getLocalMemSizeUsed(const cl::Device &device) const
+{
+    size_t compiledLocalMemSize = 0;
+    if (ANGLE_UNLIKELY(IsError(mKernel.getWorkGroupInfo(
+            const_cast<cl_device_id>(device.getNative()), cl::KernelWorkGroupInfo::LocalMemSize,
+            sizeof(compiledLocalMemSize), &compiledLocalMemSize, nullptr))))
+    {  // TODO (http://anglebug.com/506923958) move to validationCL
+        ASSERT(false);
+    }
+    return compiledLocalMemSize + std::reduce(mLocalMemoryArgSizes.begin(),
+                                              mLocalMemoryArgSizes.end(), 0, std::plus<size_t>());
+}
+
 }  // namespace rx

@@ -7,6 +7,10 @@
 //   ANGLE Frame capture implementation for both GL and CL.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "libANGLE/capture/FrameCapture.h"
 
 #define USE_SYSTEM_ZLIB
@@ -422,7 +426,7 @@ FrameCaptureShared::FrameCaptureShared()
     : mEnabled(true),
       mSerializeStateEnabled(false),
       mCompression(true),
-      mClientVertexArrayMap{},
+      mClientVertexArrayData{},
       mFrameIndex(1),
       mCaptureStartFrame(1),
       mCaptureEndFrame(0),
@@ -716,7 +720,8 @@ bool FrameCaptureShared::isRuntimeEnabled()
 void FrameCaptureShared::reset()
 {
     mFrameCalls.clear();
-    mClientVertexArrayMap.fill(-1);
+    mClientVertexArrayCallIndices.clear();
+    mClientVertexArrayDirtyAttribMask.reset();
 
     // Do not reset replay-specific settings like the maximum read buffer size, client array sizes,
     // or the 'has seen' type map. We could refine this into per-frame and per-capture maximums if

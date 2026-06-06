@@ -4,6 +4,11 @@
 // found in the LICENSE file.
 //
 // CLDevice.cpp: Implements the cl::Device class.
+//
+
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
 
 #include "libANGLE/CLDevice.h"
 
@@ -151,7 +156,16 @@ angle::Result Device::getInfo(DeviceInfo name,
             ANGLE_TRY(mImpl->getInfoString(name, copySize, valString.data()));
             copyValue = valString.data();
             break;
-
+        case DeviceInfo::ExternalMemoryImportHandleTypes:
+            copyValue = mInfo.externalMemoryHandleSupportList.data();
+            copySize  = mInfo.externalMemoryHandleSupportList.size() *
+                       sizeof(*mInfo.externalMemoryHandleSupportList.data());
+            break;
+        case DeviceInfo::ExternalMemoryLinearImagesHandleTypes:
+            // TODO: revisit this later
+            // http://anglebug.com/378017028
+            ANGLE_CL_RETURN_ERROR(CL_INVALID_VALUE);
+            break;
         // Handle all cached values
         case DeviceInfo::Type:
             copyValue = &mInfo.type;
@@ -448,12 +462,7 @@ bool Device::supportsNonUniformWorkGroups() const
     else
     {
         // Check older platforms support via device extension
-        // TODO(aannestrand) Boolean-ify these extension strings rather than string compare
-        // http://anglebug.com/381335059
-        if (getInfo().extensions.find("cl_arm_non_uniform_work_group_size") != std::string::npos)
-        {
-            support = true;
-        }
+        support = getInfo().armNonUniformWorkGroupSize;
     }
 
     return support;

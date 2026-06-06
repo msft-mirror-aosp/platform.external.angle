@@ -243,11 +243,12 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
                                 const vk::Format *imageUniformFormat,
                                 const gl::SamplerBinding *samplerBinding,
                                 bool isImage,
-                                const vk::BufferView **viewOut);
+                                const vk::BufferView **viewOut,
+                                VkFormat *viewVkFormatOut);
 
     // A special view used for texture copies that shouldn't perform swizzle.
     const vk::ImageView &getCopyImageView() const;
-    angle::Result getStorageImageView(vk::ErrorContext *context,
+    angle::Result getStorageImageView(ContextVk *contextVk,
                                       const gl::ImageUnit &binding,
                                       const vk::ImageView **imageViewOut);
 
@@ -276,11 +277,12 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
         bool staticTexelFetchAccess) const
     {
         ASSERT(mImage != nullptr);
-        gl::SrgbDecode srgbDecode = (samplerState.getSRGBDecode() == GL_SKIP_DECODE_EXT)
-                                        ? gl::SrgbDecode::Skip
-                                        : gl::SrgbDecode::Default;
-        mImageView.updateSrgbDecode(*mImage, srgbDecode);
-        mImageView.updateStaticTexelFetch(*mImage, staticTexelFetchAccess);
+        const gl::SrgbDecode srgbDecode  = (samplerState.getSRGBDecode() == GL_SKIP_DECODE_EXT)
+                                               ? gl::SrgbDecode::Skip
+                                               : gl::SrgbDecode::Default;
+        const angle::Format &imageFormat = mImage->getActualFormat();
+        mImageView.updateSrgbDecode(imageFormat, srgbDecode);
+        mImageView.updateStaticTexelFetch(imageFormat, staticTexelFetchAccess);
 
         if (mImageView.getColorspaceForRead() == vk::ImageViewColorspace::SRGB)
         {
@@ -334,10 +336,11 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     angle::Result updateSrgbDecodeState(ContextVk *contextVk, const gl::SamplerState &samplerState)
     {
         ASSERT(mImage != nullptr && mImage->valid());
-        gl::SrgbDecode srgbDecode = (samplerState.getSRGBDecode() == GL_SKIP_DECODE_EXT)
-                                        ? gl::SrgbDecode::Skip
-                                        : gl::SrgbDecode::Default;
-        mImageView.updateSrgbDecode(*mImage, srgbDecode);
+        const gl::SrgbDecode srgbDecode  = (samplerState.getSRGBDecode() == GL_SKIP_DECODE_EXT)
+                                               ? gl::SrgbDecode::Skip
+                                               : gl::SrgbDecode::Default;
+        const angle::Format &imageFormat = mImage->getActualFormat();
+        mImageView.updateSrgbDecode(imageFormat, srgbDecode);
         if (mImageView.hasColorspaceOverrideForRead(*mImage))
         {
             ANGLE_TRY(ensureMutable(contextVk));
@@ -390,8 +393,10 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
                         gl::TextureType imageType,
                         uint32_t imageLevelOffset,
                         uint32_t imageLayerOffset,
-                        bool selfOwned,
-                        UniqueSerial siblingSerial);
+                        bool selfOwned);
+    angle::Result syncAsAttachmentRenderTarget(const gl::Context *context,
+                                               const gl::ImageIndex &imageIndex,
+                                               GLsizei samples);
 
     vk::ImageViewHelper &getImageViews() { return mImageView; }
     const vk::ImageViewHelper &getImageViews() const { return mImageView; }
@@ -465,7 +470,7 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
                                                   gl::LevelIndex sourceLevelGL,
                                                   uint32_t layerCount,
                                                   const gl::Box &sourceArea,
-                                                  RenderPassClosureReason reason,
+                                                  QueueSubmitReason reason,
                                                   vk::BufferHelper *copyBuffer,
                                                   uint8_t **outDataPtr);
 
@@ -563,7 +568,7 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
                                               gl::LevelIndex level,
                                               GLuint layerIndex,
                                               GLuint layerCount);
-    angle::Result getLevelLayerImageView(vk::ErrorContext *context,
+    angle::Result getLevelLayerImageView(ContextVk *contextVk,
                                          gl::LevelIndex levelGL,
                                          size_t layer,
                                          const vk::ImageView **imageViewOut);
@@ -624,7 +629,7 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     void handleImmutableSamplerTransition(const vk::ImageHelper *previousImage,
                                           const vk::ImageHelper *nextImage);
 
-    vk::ImageAccess getRequiredImageAccess() const { return mRequiredImageAccess; }
+    vk::ImageFormatSupport getRequiredFormatSupport() const { return mRequiredFormatSupport; }
 
     void stageSelfAsSubresourceUpdates(ContextVk *contextVk);
 
@@ -647,11 +652,9 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
                                  const vk::Format &format);
 
     bool mOwnsImage;
-    // Generated from ImageVk if EGLImage target, or from throw-away generator if Surface target.
-    UniqueSerial mImageSiblingSerial;
 
-    bool mRequiresMutableStorage;
-    vk::ImageAccess mRequiredImageAccess;
+    vk::ImageFormatReinterpretability mFormatReinterpretability;
+    vk::ImageFormatSupport mRequiredFormatSupport;
     bool mImmutableSamplerDirty;
 
     // Only valid if this texture is an "EGLImage target" and the associated EGL Image was

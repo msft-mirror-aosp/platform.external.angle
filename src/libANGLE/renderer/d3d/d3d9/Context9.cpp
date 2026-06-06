@@ -9,6 +9,8 @@
 
 #include "libANGLE/renderer/d3d/d3d9/Context9.h"
 
+#include <utility>
+
 #include "common/entry_points_enum_autogen.h"
 #include "common/string_utils.h"
 #include "image_util/loadimage.h"
@@ -119,7 +121,7 @@ FenceNVImpl *Context9::createFenceNV()
     return new FenceNV9(mRenderer);
 }
 
-SyncImpl *Context9::createSync()
+SyncImpl *Context9::createSync(const gl::Context *)
 {
     // D3D9 doesn't support ES 3.0 and its sync objects.
     UNREACHABLE();
@@ -406,12 +408,11 @@ angle::Result Context9::pushGroupMarker(GLsizei length, const char *marker)
 
 angle::Result Context9::popGroupMarker()
 {
-    const char *marker = nullptr;
     if (!mMarkerStack.empty())
     {
-        marker = mMarkerStack.top().c_str();
+        std::string marker = std::move(mMarkerStack.top());
         mMarkerStack.pop();
-        mRenderer->getAnnotator()->endEvent(nullptr, marker,
+        mRenderer->getAnnotator()->endEvent(nullptr, marker.c_str(),
                                             angle::EntryPoint::GLPopGroupMarkerEXT);
     }
     return angle::Result::Continue;

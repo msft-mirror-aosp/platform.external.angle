@@ -1,6 +1,7 @@
 // Copyright (c) 2018 Google LLC.
 // Modifications Copyright (C) 2020 Advanced Micro Devices, Inc. All rights
 // reserved.
+// Copyright (C) 2026 Qualcomm Technologies, Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -141,7 +142,11 @@ CodeGenerator GetInMainCodeGenerator(const char* const built_in,
     execution_modes << "OpExecutionMode %" << entry_point.name
                     << " OutputPoints\n";
   }
-  if (0 == std::strcmp(execution_model, "GLCompute")) {
+  if (0 == std::strcmp(execution_model, "GLCompute") ||
+      0 == std::strcmp(execution_model, "MeshEXT") ||
+      0 == std::strcmp(execution_model, "MeshNV") ||
+      0 == std::strcmp(execution_model, "MeshEXT") ||
+      0 == std::strcmp(execution_model, "TaskNV")) {
     execution_modes << "OpExecutionMode %" << entry_point.name
                     << " LocalSize 1 1 1\n";
   }
@@ -303,7 +308,11 @@ CodeGenerator GetInFunctionCodeGenerator(const char* const built_in,
     execution_modes << "OpExecutionMode %" << entry_point.name
                     << " OutputPoints\n";
   }
-  if (0 == std::strcmp(execution_model, "GLCompute")) {
+  if (0 == std::strcmp(execution_model, "GLCompute") ||
+      0 == std::strcmp(execution_model, "MeshEXT") ||
+      0 == std::strcmp(execution_model, "MeshNV") ||
+      0 == std::strcmp(execution_model, "MeshEXT") ||
+      0 == std::strcmp(execution_model, "TaskNV")) {
     execution_modes << "OpExecutionMode %" << entry_point.name
                     << " LocalSize 1 1 1\n";
   }
@@ -434,7 +443,7 @@ CodeGenerator GetVariableCodeGenerator(const char* const built_in,
   }
   // Any kind of reference would do.
   entry_point.body = R"(
-%val = OpBitcast %u32 %built_in_var
+%val = OpCopyObject %built_in_ptr %built_in_var
 )";
 
   std::ostringstream execution_modes;
@@ -452,7 +461,11 @@ CodeGenerator GetVariableCodeGenerator(const char* const built_in,
     execution_modes << "OpExecutionMode %" << entry_point.name
                     << " OutputPoints\n";
   }
-  if (0 == std::strcmp(execution_model, "GLCompute")) {
+  if (0 == std::strcmp(execution_model, "GLCompute") ||
+      0 == std::strcmp(execution_model, "MeshEXT") ||
+      0 == std::strcmp(execution_model, "MeshNV") ||
+      0 == std::strcmp(execution_model, "MeshEXT") ||
+      0 == std::strcmp(execution_model, "TaskNV")) {
     execution_modes << "OpExecutionMode %" << entry_point.name
                     << " LocalSize 1 1 1\n";
   }
@@ -856,6 +869,45 @@ INSTANTIATE_TEST_SUITE_P(
             Values(TestResult(SPV_ERROR_INVALID_DATA,
                               "needs to be a 3-component 32-bit int vector",
                               "has components with bit width 64"))));
+
+INSTANTIATE_TEST_SUITE_P(
+    LocalInvocationIndexSuccess,
+    ValidateVulkanCombineBuiltInExecutionModelDataTypeResult,
+    Combine(Values("LocalInvocationIndex"), Values("GLCompute"),
+            Values("Input"), Values("%u32"), Values(nullptr),
+            Values(TestResult())));
+
+INSTANTIATE_TEST_SUITE_P(
+    LocalInvocationIndexNotGLCompute,
+    ValidateVulkanCombineBuiltInExecutionModelDataTypeResult,
+    Combine(Values("LocalInvocationIndex"),
+            Values("Vertex", "Fragment", "Geometry", "TessellationControl",
+                   "TessellationEvaluation"),
+            Values("Input"), Values("%u32"),
+            Values("VUID-LocalInvocationIndex-LocalInvocationIndex-04284"),
+            Values(TestResult(SPV_ERROR_INVALID_DATA,
+                              "to be used only with GLCompute, MeshNV, "
+                              "TaskNV, MeshEXT or TaskEXT execution model"))));
+
+INSTANTIATE_TEST_SUITE_P(
+    LocalInvocationIndexNotInput,
+    ValidateVulkanCombineBuiltInExecutionModelDataTypeResult,
+    Combine(Values("LocalInvocationIndex"), Values("GLCompute"),
+            Values("Output"), Values("%u32"),
+            Values("VUID-LocalInvocationIndex-LocalInvocationIndex-04285"),
+            Values(TestResult(
+                SPV_ERROR_INVALID_DATA,
+                "to be only used for variables with Input storage class",
+                "uses storage class Output"))));
+
+INSTANTIATE_TEST_SUITE_P(
+    LocalInvocationIndexNot32Int,
+    ValidateVulkanCombineBuiltInExecutionModelDataTypeResult,
+    Combine(Values("LocalInvocationIndex"), Values("GLCompute"),
+            Values("Input"), Values("%u32vec3", "%f32"),
+            Values("VUID-LocalInvocationIndex-LocalInvocationIndex-04286"),
+            Values(TestResult(SPV_ERROR_INVALID_DATA,
+                              "needs to be a 32-bit int scalar"))));
 
 INSTANTIATE_TEST_SUITE_P(
     InvocationIdSuccess,
@@ -2646,7 +2698,7 @@ CodeGenerator GetArrayedVariableCodeGenerator(const char* const built_in,
   entry_point.interfaces = "%built_in_var";
   // Any kind of reference would do.
   entry_point.body = R"(
-%val = OpBitcast %u32 %built_in_var
+%val = OpCopyObject %built_in_ptr %built_in_var
 )";
 
   std::ostringstream execution_modes;
@@ -2664,7 +2716,11 @@ CodeGenerator GetArrayedVariableCodeGenerator(const char* const built_in,
     execution_modes << "OpExecutionMode %" << entry_point.name
                     << " OutputPoints\n";
   }
-  if (0 == std::strcmp(execution_model, "GLCompute")) {
+  if (0 == std::strcmp(execution_model, "GLCompute") ||
+      0 == std::strcmp(execution_model, "MeshEXT") ||
+      0 == std::strcmp(execution_model, "MeshNV") ||
+      0 == std::strcmp(execution_model, "MeshEXT") ||
+      0 == std::strcmp(execution_model, "TaskNV")) {
     execution_modes << "OpExecutionMode %" << entry_point.name
                     << " LocalSize 1 1 1\n";
   }
@@ -3576,6 +3632,7 @@ OpDecorate %gl_ViewportIndex PerPrimitiveNV
   EntryPoint entry_point;
   entry_point.name = "main_d_r";
   entry_point.execution_model = "MeshNV";
+  entry_point.execution_modes = "OpExecutionMode %main_d_r LocalSize 1 1 1";
   entry_point.interfaces = "%gl_PrimitiveID %gl_Layer %gl_ViewportIndex";
   generator.entry_points_.push_back(std::move(entry_point));
 
@@ -3614,6 +3671,7 @@ OpDecorate %gl_ViewportIndex PerPrimitiveNV
   EntryPoint entry_point;
   entry_point.name = "main_d_r";
   entry_point.execution_model = "MeshNV";
+  entry_point.execution_modes = "OpExecutionMode %main_d_r LocalSize 1 1 1";
   entry_point.interfaces = "%gl_PrimitiveID %gl_Layer %gl_ViewportIndex";
   entry_point.body = "%ref_load = OpLoad %_arr_float_uint_81 %gl_PrimitiveID";
   generator.entry_points_.push_back(std::move(entry_point));
@@ -4997,6 +5055,59 @@ TEST_F(ValidateBuiltIns, BadVulkanBuiltinPrimitiveTriangleIndicesEXT) {
                       "PrimitiveTriangleIndicesEXT-07054"));
 }
 
+// https://github.com/KhronosGroup/SPIRV-Tools/issues/6307
+TEST_F(ValidateBuiltIns, VulkanBuiltinPrimitiveTriangleIndicesMultiEntrypoint) {
+  const std::string text = R"(
+               OpCapability Shader
+               OpCapability MeshShadingEXT
+               OpCapability VulkanMemoryModel
+               OpExtension "SPV_EXT_mesh_shader"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint MeshEXT %1 "mesh" %positions %indices
+               OpEntryPoint Fragment %4 "frag" %color
+               OpExecutionMode %1 LocalSize 1 1 1
+               OpExecutionMode %1 OutputVertices 3
+               OpExecutionMode %1 OutputPrimitivesEXT 1
+               OpExecutionMode %1 OutputTrianglesEXT
+               OpExecutionMode %4 OriginUpperLeft
+               OpDecorate %_arr_v4float_uint_3 ArrayStride 16
+               OpDecorate %_arr_v3uint_uint_1 ArrayStride 16
+               OpDecorate %positions BuiltIn Position
+               OpDecorate %indices BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %color Location 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+%_arr_v4float_uint_3 = OpTypeArray %v4float %uint_3
+%_ptr_Output__arr_v4float_uint_3 = OpTypePointer Output %_arr_v4float_uint_3
+     %v3uint = OpTypeVector %uint 3
+     %uint_1 = OpConstant %uint 1
+%_arr_v3uint_uint_1 = OpTypeArray %v3uint %uint_1
+%_ptr_Output__arr_v3uint_uint_1 = OpTypePointer Output %_arr_v3uint_uint_1
+       %void = OpTypeVoid
+         %18 = OpTypeFunction %void
+     %uint_0 = OpConstant %uint 0
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+  %positions = OpVariable %_ptr_Output__arr_v4float_uint_3 Output
+    %indices = OpVariable %_ptr_Output__arr_v3uint_uint_1 Output
+      %color = OpVariable %_ptr_Output_v4float Output
+          %1 = OpFunction %void None %18
+         %21 = OpLabel
+               OpSetMeshOutputsEXT %uint_0 %uint_0
+               OpNoLine
+               OpReturn
+               OpFunctionEnd
+          %4 = OpFunction %void None %18
+         %22 = OpLabel
+               OpReturn
+               OpFunctionEnd
+)";
+
+  CompileSuccessfully(text, SPV_ENV_VULKAN_1_3);
+  EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+}
+
 TEST_F(ValidateBuiltIns, BadVulkanPrimitivePointIndicesArraySizeMeshEXT) {
   const std::string text = R"(
    OpCapability MeshShadingEXT
@@ -5128,6 +5239,320 @@ TEST_F(ValidateBuiltIns, BadVulkanPrimitiveTriangleIndicesArraySizeMeshEXT) {
   OpStore %19 %15
   OpReturn
   OpFunctionEnd
+)";
+
+  CompileSuccessfully(text, SPV_ENV_VULKAN_1_3);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-PrimitiveTriangleIndicesEXT-"
+                      "PrimitiveTriangleIndicesEXT-07058"));
+}
+
+// https://godbolt.org/z/xqsMqqnxd
+TEST_F(ValidateBuiltIns, VulkanMeshMultipleTopology) {
+  const std::string text = R"(
+               OpCapability MeshShadingEXT
+               OpCapability Shader
+               OpExtension "SPV_EXT_mesh_shader"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint MeshEXT %main1 "main1" %26 %vertices_color
+               OpEntryPoint MeshEXT %main2 "main2" %43 %vertices_color_0
+               OpExecutionMode %main1 OutputVertices 3
+               OpExecutionMode %main1 OutputPrimitivesEXT 1
+               OpExecutionMode %main1 LocalSize 1 1 1
+               OpExecutionMode %main1 OutputTrianglesEXT
+               OpExecutionMode %main2 OutputVertices 3
+               OpExecutionMode %main2 OutputPrimitivesEXT 1
+               OpExecutionMode %main2 LocalSize 1 1 1
+               OpExecutionMode %main2 OutputLinesEXT
+               OpDecorate %vertices_color Location 0
+               OpDecorate %26 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %vertices_color_0 Location 0
+               OpDecorate %43 BuiltIn PrimitiveLineIndicesEXT
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+     %uint_1 = OpConstant %uint 1
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+        %int = OpTypeInt 32 1
+      %int_3 = OpConstant %int 3
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+     %uint_0 = OpConstant %uint 0
+    %float_0 = OpConstant %float 0
+         %19 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+     %v3uint = OpTypeVector %uint 3
+      %int_1 = OpConstant %int 1
+%_arr_v3uint_int_1 = OpTypeArray %v3uint %int_1
+%_ptr_Output__arr_v3uint_int_1 = OpTypePointer Output %_arr_v3uint_int_1
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+     %uint_2 = OpConstant %uint 2
+         %29 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+         %38 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+     %v2uint = OpTypeVector %uint 2
+%_arr_v2uint_int_1 = OpTypeArray %v2uint %int_1
+%_ptr_Output__arr_v2uint_int_1 = OpTypePointer Output %_arr_v2uint_int_1
+%_ptr_Output_v2uint = OpTypePointer Output %v2uint
+         %46 = OpConstantComposite %v2uint %uint_0 %uint_1
+%vertices_color = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+         %26 = OpVariable %_ptr_Output__arr_v3uint_int_1 Output
+%vertices_color_0 = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+         %43 = OpVariable %_ptr_Output__arr_v2uint_int_1 Output
+      %main1 = OpFunction %void None %3
+          %4 = OpLabel
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %17 = OpAccessChain %_ptr_Output_v4float %vertices_color %uint_0
+               OpStore %17 %19
+         %28 = OpAccessChain %_ptr_Output_v3uint %26 %uint_0
+               OpStore %28 %29
+               OpReturn
+               OpFunctionEnd
+      %main2 = OpFunction %void None %3
+         %34 = OpLabel
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %37 = OpAccessChain %_ptr_Output_v4float %vertices_color_0 %uint_0
+               OpStore %37 %38
+         %45 = OpAccessChain %_ptr_Output_v2uint %43 %uint_0
+               OpStore %45 %46
+               OpReturn
+               OpFunctionEnd
+)";
+
+  CompileSuccessfully(text, SPV_ENV_VULKAN_1_3);
+  EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+}
+
+// https://godbolt.org/z/MeTadeYEr
+TEST_F(ValidateBuiltIns, VulkanMeshMultipleArraySizes) {
+  const std::string text = R"(
+    OpCapability MeshShadingEXT
+               OpCapability Shader
+               OpExtension "SPV_EXT_mesh_shader"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint MeshEXT %main1 "main1" %var1 %vertices_color
+               OpEntryPoint MeshEXT %main2 "main2" %var2 %vertices_color_0
+               OpExecutionMode %main1 OutputVertices 3
+               OpExecutionMode %main1 OutputPrimitivesEXT 2
+               OpExecutionMode %main1 LocalSize 1 1 1
+               OpExecutionMode %main1 OutputTrianglesEXT
+               OpExecutionMode %main2 OutputVertices 3
+               OpExecutionMode %main2 OutputPrimitivesEXT 4
+               OpExecutionMode %main2 LocalSize 1 1 1
+               OpExecutionMode %main2 OutputTrianglesEXT
+               OpSource Slang 1
+               OpName %vertices_color "vertices.color"
+               OpName %main1 "main1"
+               OpName %vertices_color_0 "vertices.color"
+               OpName %main2 "main2"
+               OpDecorate %vertices_color Location 0
+               OpDecorate %var1 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %var2 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %vertices_color_0 Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+     %uint_1 = OpConstant %uint 1
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+        %int = OpTypeInt 32 1
+      %int_3 = OpConstant %int 3
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+     %uint_0 = OpConstant %uint 0
+    %float_0 = OpConstant %float 0
+         %19 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+     %v3uint = OpTypeVector %uint 3
+      %int_2 = OpConstant %int 2
+      %int_4 = OpConstant %int 4
+%_arr_v3uint_int_2 = OpTypeArray %v3uint %int_2
+%_arr_v3uint_int_4 = OpTypeArray %v3uint %int_4
+%_ptr_Output__arr_v3uint_int_2 = OpTypePointer Output %_arr_v3uint_int_2
+%_ptr_Output__arr_v3uint_int_4 = OpTypePointer Output %_arr_v3uint_int_4
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+     %uint_2 = OpConstant %uint 2
+         %29 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+         %38 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+         %41 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+%vertices_color = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+         %var1 = OpVariable %_ptr_Output__arr_v3uint_int_2 Output
+         %var2 = OpVariable %_ptr_Output__arr_v3uint_int_4 Output
+%vertices_color_0 = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+      %main1 = OpFunction %void None %3
+          %4 = OpLabel
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %17 = OpAccessChain %_ptr_Output_v4float %vertices_color %uint_0
+               OpStore %17 %19
+         %28 = OpAccessChain %_ptr_Output_v3uint %var1 %uint_0
+               OpStore %28 %29
+               OpReturn
+               OpFunctionEnd
+      %main2 = OpFunction %void None %3
+         %34 = OpLabel
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %37 = OpAccessChain %_ptr_Output_v4float %vertices_color_0 %uint_0
+               OpStore %37 %38
+         %40 = OpAccessChain %_ptr_Output_v3uint %var2 %uint_0
+               OpStore %40 %41
+               OpReturn
+               OpFunctionEnd
+)";
+
+  CompileSuccessfully(text, SPV_ENV_VULKAN_1_3);
+  EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+}
+
+TEST_F(ValidateBuiltIns, BadVulkanMeshMultipleArraySizes) {
+  const std::string text = R"(
+                 OpCapability MeshShadingEXT
+               OpCapability Shader
+               OpExtension "SPV_EXT_mesh_shader"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint MeshEXT %main1 "main1" %26 %vertices_color
+               OpEntryPoint MeshEXT %main2 "main2" %26 %vertices_color_0
+               OpExecutionMode %main1 OutputVertices 3
+               OpExecutionMode %main1 OutputPrimitivesEXT 2
+               OpExecutionMode %main1 LocalSize 1 1 1
+               OpExecutionMode %main1 OutputTrianglesEXT
+               OpExecutionMode %main2 OutputVertices 3
+               OpExecutionMode %main2 OutputPrimitivesEXT 42
+               OpExecutionMode %main2 LocalSize 1 1 1
+               OpExecutionMode %main2 OutputTrianglesEXT
+               OpSource Slang 1
+               OpName %vertices_color "vertices.color"
+               OpName %main1 "main1"
+               OpName %vertices_color_0 "vertices.color"
+               OpName %main2 "main2"
+               OpDecorate %vertices_color Location 0
+               OpDecorate %26 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %vertices_color_0 Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+     %uint_1 = OpConstant %uint 1
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+        %int = OpTypeInt 32 1
+      %int_3 = OpConstant %int 3
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+     %uint_0 = OpConstant %uint 0
+    %float_0 = OpConstant %float 0
+         %19 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+     %v3uint = OpTypeVector %uint 3
+      %int_2 = OpConstant %int 2
+%_arr_v3uint_int_2 = OpTypeArray %v3uint %int_2
+%_ptr_Output__arr_v3uint_int_2 = OpTypePointer Output %_arr_v3uint_int_2
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+     %uint_2 = OpConstant %uint 2
+         %29 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+         %38 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+         %41 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+%vertices_color = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+         %26 = OpVariable %_ptr_Output__arr_v3uint_int_2 Output
+%vertices_color_0 = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+      %main1 = OpFunction %void None %3
+          %4 = OpLabel
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %17 = OpAccessChain %_ptr_Output_v4float %vertices_color %uint_0
+               OpStore %17 %19
+         %28 = OpAccessChain %_ptr_Output_v3uint %26 %uint_0
+               OpStore %28 %29
+               OpReturn
+               OpFunctionEnd
+      %main2 = OpFunction %void None %3
+         %34 = OpLabel
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %37 = OpAccessChain %_ptr_Output_v4float %vertices_color_0 %uint_0
+               OpStore %37 %38
+         %40 = OpAccessChain %_ptr_Output_v3uint %26 %uint_0
+               OpStore %40 %41
+               OpReturn
+               OpFunctionEnd
+)";
+
+  CompileSuccessfully(text, SPV_ENV_VULKAN_1_3);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-PrimitiveTriangleIndicesEXT-"
+                      "PrimitiveTriangleIndicesEXT-07058"));
+}
+
+TEST_F(ValidateBuiltIns, BadVulkanMeshMultipleArraySizesSharedVariable) {
+  const std::string text = R"(
+               OpCapability MeshShadingEXT
+               OpCapability Shader
+               OpExtension "SPV_EXT_mesh_shader"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint MeshEXT %main1 "main1" %26 %vertices_color
+               OpEntryPoint MeshEXT %main2 "main2" %26 %vertices_color_0
+               OpExecutionMode %main1 OutputVertices 3
+               OpExecutionMode %main1 OutputPrimitivesEXT 2
+               OpExecutionMode %main1 LocalSize 1 1 1
+               OpExecutionMode %main1 OutputTrianglesEXT
+               OpExecutionMode %main2 OutputVertices 3
+               OpExecutionMode %main2 OutputPrimitivesEXT 4
+               OpExecutionMode %main2 LocalSize 1 1 1
+               OpExecutionMode %main2 OutputTrianglesEXT
+               OpSource Slang 1
+               OpName %vertices_color "vertices.color"
+               OpName %main1 "main1"
+               OpName %vertices_color_0 "vertices.color"
+               OpName %main2 "main2"
+               OpDecorate %vertices_color Location 0
+               OpDecorate %26 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %vertices_color_0 Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+     %uint_1 = OpConstant %uint 1
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+        %int = OpTypeInt 32 1
+      %int_3 = OpConstant %int 3
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+     %uint_0 = OpConstant %uint 0
+    %float_0 = OpConstant %float 0
+         %19 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+     %v3uint = OpTypeVector %uint 3
+      %int_2 = OpConstant %int 2
+%_arr_v3uint_int_2 = OpTypeArray %v3uint %int_2
+%_ptr_Output__arr_v3uint_int_2 = OpTypePointer Output %_arr_v3uint_int_2
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+     %uint_2 = OpConstant %uint 2
+         %29 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+         %38 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+         %41 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+%vertices_color = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+         %26 = OpVariable %_ptr_Output__arr_v3uint_int_2 Output
+%vertices_color_0 = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+      %main1 = OpFunction %void None %3
+          %4 = OpLabel
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %17 = OpAccessChain %_ptr_Output_v4float %vertices_color %uint_0
+               OpStore %17 %19
+         %28 = OpAccessChain %_ptr_Output_v3uint %26 %uint_0
+               OpStore %28 %29
+               OpReturn
+               OpFunctionEnd
+      %main2 = OpFunction %void None %3
+         %34 = OpLabel
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %37 = OpAccessChain %_ptr_Output_v4float %vertices_color_0 %uint_0
+               OpStore %37 %38
+         %40 = OpAccessChain %_ptr_Output_v3uint %26 %uint_0
+               OpStore %40 %41
+               OpReturn
+               OpFunctionEnd
 )";
 
   CompileSuccessfully(text, SPV_ENV_VULKAN_1_3);
@@ -6102,16 +6527,20 @@ TEST_F(ValidateBuiltIns,
 %void = OpTypeVoid
  %3 = OpTypeFunction %void
 %uint = OpTypeInt 32 0
+%int = OpTypeInt 32 1
 %uint_32 = OpConstant %uint 32
 %uint_1 = OpConstant %uint 1
-%int = OpTypeInt 32 1
+%uint_0 = OpConstant %uint 0
+%int_0 = OpConstant %int 0
 %bool = OpTypeBool
 %_arr_gl_PrimitiveShadingRateEXT_uint_32 = OpTypeArray %int %uint_32
 %_ptr_Output__arr_gl_PrimitiveShadingRateEXT_uint_32 = OpTypePointer Output %_arr_gl_PrimitiveShadingRateEXT_uint_32
 %gl_PrimitiveShadingRateEXT = OpVariable %_ptr_Output__arr_gl_PrimitiveShadingRateEXT_uint_32 Output
+%uint_ptr = OpTypePointer Output %int
 %main = OpFunction %void None %3
  %5 = OpLabel
-%ref_load = OpLoad %_arr_gl_PrimitiveShadingRateEXT_uint_32 %gl_PrimitiveShadingRateEXT
+      %21 = OpAccessChain %uint_ptr %gl_PrimitiveShadingRateEXT %uint_0
+      OpStore %21 %int_0
       OpReturn
       OpFunctionEnd
 )";
@@ -6731,6 +7160,385 @@ TEST_F(ValidateBuiltIns, MeshBuiltinUnsignedInt) {
 
   CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_3);
   EXPECT_EQ(SPV_SUCCESS, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+}
+
+TEST_F(ValidateBuiltIns, HitTriangleVertexPositionExecutionModel) {
+  const std::string spirv = R"(
+                OpCapability RayTracingKHR
+               OpCapability RayTracingPositionFetchKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpExtension "SPV_KHR_ray_tracing_position_fetch"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint IntersectionKHR %main "main" %gl_HitTriangleVertexPositionsEXT
+               OpDecorate %gl_HitTriangleVertexPositionsEXT BuiltIn HitTriangleVertexPositionsKHR
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Function_v3float = OpTypePointer Function %v3float
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+%_arr_v3float_uint_3 = OpTypeArray %v3float %uint_3
+%_ptr_Input__arr_v3float_uint_3 = OpTypePointer Input %_arr_v3float_uint_3
+%gl_HitTriangleVertexPositionsEXT = OpVariable %_ptr_Input__arr_v3float_uint_3 Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+        %v19 = OpVariable %_ptr_Function_v3float Function
+         %18 = OpAccessChain %_ptr_Input_v3float %gl_HitTriangleVertexPositionsEXT %int_0
+         %19 = OpLoad %v3float %18
+               OpStore %v19 %19
+               OpTerminateRayKHR
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_3);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr(
+          "Vulkan spec does not allow BuiltIn HitTriangleVertexPositionsKHR to "
+          "be used with the execution model IntersectionKHR"));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-HitTriangleVertexPositionsKHR-"
+                      "HitTriangleVertexPositionsKHR-08747"));
+}
+
+TEST_F(ValidateBuiltIns, HitTriangleVertexPositionType) {
+  const std::string spirv = R"(
+                OpCapability RayTracingKHR
+               OpCapability RayTracingPositionFetchKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpExtension "SPV_KHR_ray_tracing_position_fetch"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint AnyHitKHR %main "main" %gl_HitTriangleVertexPositionsEXT
+               OpDecorate %gl_HitTriangleVertexPositionsEXT BuiltIn HitTriangleVertexPositionsKHR
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Function_v3float = OpTypePointer Function %v3float
+       %uint = OpTypeInt 32 0
+     %uint_4 = OpConstant %uint 4
+%_arr_v3float_uint_4 = OpTypeArray %v3float %uint_4
+%_ptr_Input__arr_v3float_uint_4 = OpTypePointer Input %_arr_v3float_uint_4
+%gl_HitTriangleVertexPositionsEXT = OpVariable %_ptr_Input__arr_v3float_uint_4 Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+        %v19 = OpVariable %_ptr_Function_v3float Function
+         %18 = OpAccessChain %_ptr_Input_v3float %gl_HitTriangleVertexPositionsEXT %int_0
+         %19 = OpLoad %v3float %18
+               OpStore %v19 %19
+               OpTerminateRayKHR
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_3);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_3));
+  EXPECT_THAT(getDiagnosticString(), HasSubstr("array length must be 3"));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-HitTriangleVertexPositionsKHR-"
+                      "HitTriangleVertexPositionsKHR-08749"));
+}
+
+TEST_F(ValidateBuiltIns, TileOffsetRequiresFragmentOrGLComputeExecutionModel) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %main "main" %gl_TileOffsetQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileOffsetQCOM BuiltIn TileOffsetQCOM
+               OpDecorate %gl_TileOffsetQCOM Flat
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+%_ptr_Function_v2uint = OpTypePointer Function %v2uint
+%_ptr_Input_v2uint = OpTypePointer Input %v2uint
+%gl_TileOffsetQCOM = OpVariable %_ptr_Input_v2uint Input
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+ %tileOffset = OpVariable %_ptr_Function_v2uint Function
+         %13 = OpLoad %v2uint %gl_TileOffsetQCOM
+               OpStore %tileOffset %13
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_CAPABILITY,
+            ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("requires one of these capabilities: TileShadingQCOM"));
+}
+
+TEST_F(ValidateBuiltIns, TileOffsetRequiresInputStorageClass) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpCapability TileShadingQCOM
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %gl_TileOffsetQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileOffsetQCOM BuiltIn TileOffsetQCOM
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+%_ptr_Output_v2uint = OpTypePointer Output %v2uint
+%gl_TileOffsetQCOM = OpVariable %_ptr_Output_v2uint Output
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-TileOffsetQCOM-TileOffsetQCOM-10627"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("Vulkan spec allows BuiltIn TileOffsetQCOM to be "
+                        "only used for variables with Input storage class."));
+}
+
+TEST_F(ValidateBuiltIns,
+       TileOffsetRequiresTwoComponent32BitUnsignedIntegerVector) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpCapability TileShadingQCOM
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %gl_TileOffsetQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileOffsetQCOM BuiltIn TileOffsetQCOM
+               OpDecorate %gl_TileOffsetQCOM Flat
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Function_v3uint = OpTypePointer Function %v3uint
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_TileOffsetQCOM = OpVariable %_ptr_Input_v3uint Input
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+ %tileOffset = OpVariable %_ptr_Function_v3uint Function
+         %13 = OpLoad %v3uint %gl_TileOffsetQCOM
+               OpStore %tileOffset %13
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-TileOffsetQCOM-TileOffsetQCOM-10628"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("According to the Vulkan spec BuiltIn TileOffsetQCOM "
+                        "variable must be a 2-component 32-bit "
+                        "unsigned int vector."));
+}
+
+TEST_F(ValidateBuiltIns,
+       TileDimensionRequiresFragmentOrGLComputeExecutionModel) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %main "main" %gl_TileDimensionQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileDimensionQCOM BuiltIn TileDimensionQCOM
+               OpDecorate %gl_TileDimensionQCOM Flat
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Function_v3uint = OpTypePointer Function %v3uint
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_TileDimensionQCOM = OpVariable %_ptr_Input_v3uint Input
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+    %tileDim = OpVariable %_ptr_Function_v3uint Function
+         %13 = OpLoad %v3uint %gl_TileDimensionQCOM
+               OpStore %tileDim %13
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_CAPABILITY,
+            ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("requires one of these capabilities: TileShadingQCOM"));
+}
+
+TEST_F(ValidateBuiltIns, TileDimensionRequiresInputStorageClass) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpCapability TileShadingQCOM
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %gl_TileDimensionQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileDimensionQCOM BuiltIn TileDimensionQCOM
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+%gl_TileDimensionQCOM = OpVariable %_ptr_Output_v3uint Output
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-TileDimensionQCOM-TileDimensionQCOM-10630"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("Vulkan spec allows BuiltIn TileDimensionQCOM to be "
+                        "only used for variables with Input storage class."));
+}
+
+TEST_F(ValidateBuiltIns,
+       TileDimensionRequiresThreeComponent32BitUnsignedIntegerVector) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpCapability TileShadingQCOM
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %gl_TileDimensionQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileDimensionQCOM BuiltIn TileDimensionQCOM
+               OpDecorate %gl_TileDimensionQCOM Flat
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+%_ptr_Function_v2uint = OpTypePointer Function %v2uint
+%_ptr_Input_v2uint = OpTypePointer Input %v2uint
+%gl_TileDimensionQCOM = OpVariable %_ptr_Input_v2uint Input
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+    %tileDim = OpVariable %_ptr_Function_v2uint Function
+         %13 = OpLoad %v2uint %gl_TileDimensionQCOM
+               OpStore %tileDim %13
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-TileDimensionQCOM-TileDimensionQCOM-10631"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("According to the Vulkan spec BuiltIn TileDimensionQCOM "
+                "variable must be a 3-component 32-bit "
+                "unsigned int vector."));
+}
+
+TEST_F(ValidateBuiltIns,
+       TileApronSizeRequiresFragmentOrGLComputeExecutionModel) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %main "main" %gl_TileApronSizeQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileApronSizeQCOM BuiltIn TileApronSizeQCOM
+               OpDecorate %gl_TileApronSizeQCOM Flat
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+%_ptr_Function_v2uint = OpTypePointer Function %v2uint
+%_ptr_Input_v2uint = OpTypePointer Input %v2uint
+%gl_TileApronSizeQCOM = OpVariable %_ptr_Input_v2uint Input
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+  %apronSize = OpVariable %_ptr_Function_v2uint Function
+         %13 = OpLoad %v2uint %gl_TileApronSizeQCOM
+               OpStore %apronSize %13
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_CAPABILITY,
+            ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("requires one of these capabilities: TileShadingQCOM"));
+}
+
+TEST_F(ValidateBuiltIns, TileApronSizeRequiresInputStorageClass) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpCapability TileShadingQCOM
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %gl_TileApronSizeQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileApronSizeQCOM BuiltIn TileApronSizeQCOM
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+%_ptr_Output_v2uint = OpTypePointer Output %v2uint
+%gl_TileApronSizeQCOM = OpVariable %_ptr_Output_v2uint Output     
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-TileApronSizeQCOM-TileApronSizeQCOM-10633"));
+  EXPECT_THAT(getDiagnosticString(),
+              HasSubstr("Vulkan spec allows BuiltIn TileApronSizeQCOM to be "
+                        "only used for variables with Input storage class."));
+}
+
+TEST_F(ValidateBuiltIns,
+       TileApronSizeRequiresTwoComponent32BitUnsignedIntegerVector) {
+  const std::string spirv = R"(
+               OpCapability Shader
+               OpCapability TileShadingQCOM
+               OpExtension "SPV_QCOM_tile_shading"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %gl_TileApronSizeQCOM
+               OpExecutionMode %main OriginUpperLeft
+               OpDecorate %gl_TileApronSizeQCOM BuiltIn TileApronSizeQCOM
+               OpDecorate %gl_TileApronSizeQCOM Flat
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_TileApronSizeQCOM = OpVariable %_ptr_Input_v3uint Input     
+       %main = OpFunction %void None %4
+          %6 = OpLabel
+               OpReturn
+               OpFunctionEnd
+)";
+  CompileSuccessfully(spirv, SPV_ENV_VULKAN_1_4);
+  EXPECT_EQ(SPV_ERROR_INVALID_DATA, ValidateInstructions(SPV_ENV_VULKAN_1_4));
+  EXPECT_THAT(getDiagnosticString(),
+              AnyVUID("VUID-TileApronSizeQCOM-TileApronSizeQCOM-10634"));
+  EXPECT_THAT(
+      getDiagnosticString(),
+      HasSubstr("According to the Vulkan spec BuiltIn TileApronSizeQCOM "
+                "variable must be a 2-component 32-bit "
+                "unsigned int vector."));
 }
 
 }  // namespace

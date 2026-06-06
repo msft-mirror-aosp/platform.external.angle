@@ -6,6 +6,11 @@
 // FrameCaptureCL.cpp:
 //   ANGLE CL Frame capture implementation.
 //
+
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "libANGLE/capture/FrameCapture.h"
 
 #include "common/angle_version_info.h"
@@ -150,7 +155,14 @@ void WriteCppReplayForCallCL(const CallCapture &call,
 
         if (param.arrayClientPointerIndex != -1 && param.value.voidConstPointerVal != nullptr)
         {
-            callOut << "gClientArrays[" << param.arrayClientPointerIndex << "]";
+            int clientIndex = (param.arrayClientPointerMergedIndex != -1)
+                                  ? param.arrayClientPointerMergedIndex
+                                  : param.arrayClientPointerIndex;
+            callOut << "gClientArrays[" << clientIndex << "]";
+            if (param.arrayClientPointerOffset != 0)
+            {
+                callOut << " + " << param.arrayClientPointerOffset;
+            }
         }
         else if (param.readBufferSizeBytes > 0)
         {
@@ -2401,7 +2413,9 @@ void FrameCaptureShared::saveCLGetInfo(const CallCapture &call)
                     json.addScalar(infoString, *static_cast<const cl_uint *>(data));
                     break;
                 case CL_PLATFORM_HOST_TIMER_RESOLUTION:
+#ifdef CL_ENABLE_BETA_EXTENSIONS
                 case CL_PLATFORM_COMMAND_BUFFER_CAPABILITIES_KHR:
+#endif
                     json.addScalar(infoString, *static_cast<const cl_ulong *>(data));
                     break;
                 case CL_PLATFORM_EXTERNAL_MEMORY_IMPORT_HANDLE_TYPES_KHR:
@@ -3182,6 +3196,7 @@ void FrameCaptureShared::writeCppReplayIndexFilesCL()
         header << "#pragma once\n";
         header << "\n";
         header << "#define CL_NO_EXTENSION_PROTOTYPES\n";
+        header << "#define CL_ENABLE_BETA_EXTENSIONS\n";
         header << "#include <angle_cl.h>\n";
         header << "#include <stdint.h>\n";
         header << "#include \"trace_fixture_cl.h\"\n";

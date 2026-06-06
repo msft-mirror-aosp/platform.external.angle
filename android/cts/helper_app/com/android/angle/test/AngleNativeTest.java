@@ -16,13 +16,18 @@
 
 package com.android.angle.test;
 
+import static android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+
 import android.app.NativeActivity;
+import android.os.Bundle;
 import android.util.Log;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 
 public final class AngleNativeTest extends NativeActivity {
     private static final String TAG = "AngleNativeTest";
@@ -41,11 +46,40 @@ public final class AngleNativeTest extends NativeActivity {
         // Generate an output.json file. On the device, translates to: /data/media/[0|10]
         commandLineFlags += "--results-directory=" + OUTPUT_DIRECTORY;
 
-        // TODO(b/279980674): Remove filter and Enable all tests, filtered by the expectations file.
-        // We want to run at least one test to exercise things, and this one is small and passing.
-        commandLineFlags += " --gtest_filter=ClearTest.DefaultFramebuffer/* ";
+        final String gtestFilter =
+                androidx.test.platform.app.InstrumentationRegistry.getArguments()
+                        .getString("gtest_filter");
+        if (gtestFilter != null && !gtestFilter.isEmpty()) {
+            commandLineFlags += " --gtest_filter=" + gtestFilter + " ";
+        }
+
+        final String collectTestOnly =
+                androidx.test.platform.app.InstrumentationRegistry.getArguments()
+                        .getString("collect_test_only");
+        if (collectTestOnly != null) {
+            commandLineFlags += " --list-tests ";
+        }
 
         return commandLineFlags;
+    }
+
+    private void clearShaderCache() {
+        Log.i(TAG, "Clearing shader cache...");
+        File[] cacheDirs = {getCacheDir(), createDeviceProtectedStorageContext().getCacheDir()};
+        for (File cacheDir : cacheDirs) {
+            if (cacheDir != null && cacheDir.exists()) {
+                File[] children = cacheDir.listFiles();
+                if (children != null) {
+                    for (File child : children) {
+                        try (Stream<Path> stream = Files.walk(child.toPath())) {
+                            stream.map(Path::toFile).forEach(java.io.File::delete);
+                        } catch (IOException e) {
+                            Log.e(TAG, "Failed to delete shader cache File '" + child + "': ", e);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** Run the ANGLE end2end tests. */
@@ -60,7 +94,18 @@ public final class AngleNativeTest extends NativeActivity {
             throw new AssertionError("Failed to delete stdout file '" + stdoutFilePath + "'", e);
         }
 
+        clearShaderCache();
+
         nativeRunTests(getCommandLineFlags(), "", stdoutFilePath.toString());
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // Disable input events to prevent keyDispatchingTimedOut exception from
+        // ever happening when an ANR state is being detected by InputDispatcher
+        // thread through sending any input to the process in testing.
+        getWindow().addFlags(FLAG_NOT_FOCUSABLE);
     }
 
     private native void nativeRunTests(

@@ -8,6 +8,10 @@
 //    to Metal enums and so on.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "libANGLE/renderer/metal/mtl_utils.h"
 
 #include <Availability.h>
@@ -387,7 +391,7 @@ static angle::Result InitializeCompressedTextureContents(const gl::Context *cont
     else
     {
         mtl::BufferRef zeroBuffer;
-        ANGLE_TRY(mtl::Buffer::MakeBuffer(contextMtl, bytesPerImage, nullptr, &zeroBuffer));
+        ANGLE_TRY(mtl::Buffer::MakeBuffer(contextMtl, bytesPerImage, &zeroBuffer));
         mtl::BlitCommandEncoder *blitEncoder = contextMtl->getBlitCommandEncoder();
         for (NSUInteger d = 0; d < static_cast<NSUInteger>(extents.depth); ++d)
         {
@@ -455,7 +459,8 @@ bool PreferStagedTextureUploads(const gl::Context *context,
 angle::Result InitializeTextureContents(const gl::Context *context,
                                         const TextureRef &texture,
                                         const Format &textureObjFormat,
-                                        const ImageNativeIndex &index)
+                                        const ImageNativeIndex &index,
+                                        bool toNonZero)
 {
     ASSERT(texture && texture->valid());
     // Only one slice can be initialized at a time.
@@ -516,7 +521,8 @@ angle::Result InitializeTextureContents(const gl::Context *context,
             const size_t srcRowPitch = srcFormat.pixelBytes * size.width;
             angle::MemoryBuffer srcRow;
             ANGLE_CHECK_GL_ALLOC(contextMtl, srcRow.resize(srcRowPitch));
-            memset(srcRow.data(), 0, srcRowPitch);
+            uint8_t fillValue = toNonZero ? 0x55 : 0;
+            memset(srcRow.data(), fillValue, srcRowPitch);
 
             CopyImageCHROMIUM(srcRow.data(), srcRowPitch, srcFormat.pixelBytes, 0,
                               srcFormat.pixelReadFunction, conversionRow.data(), dstRowPitch,
@@ -543,7 +549,7 @@ angle::Result InitializeTextureContents(const gl::Context *context,
     else
     {
         ANGLE_TRY(InitializeTextureContentsGPU(context, texture, textureObjFormat, index,
-                                               MTLColorWriteMaskAll));
+                                               MTLColorWriteMaskAll, toNonZero));
     }
 
     return angle::Result::Continue;
@@ -553,7 +559,8 @@ angle::Result InitializeTextureContentsGPU(const gl::Context *context,
                                            const TextureRef &texture,
                                            const Format &textureObjFormat,
                                            const ImageNativeIndex &index,
-                                           MTLColorWriteMask channelsToInit)
+                                           MTLColorWriteMask channelsToInit,
+                                           bool toNonZero)
 {
     // Only one slice can be initialized at a time.
     ASSERT(!index.isLayered() || index.getType() == gl::TextureType::_3D);
@@ -565,7 +572,8 @@ angle::Result InitializeTextureContentsGPU(const gl::Context *context,
         {
             ImageNativeIndex depthLayerIndex = ite.next();
             ANGLE_TRY(InitializeTextureContentsGPU(context, texture, textureObjFormat,
-                                                   depthLayerIndex, MTLColorWriteMaskAll));
+                                                   depthLayerIndex, MTLColorWriteMaskAll,
+                                                   toNonZero));
         }
 
         return angle::Result::Continue;
@@ -574,7 +582,8 @@ angle::Result InitializeTextureContentsGPU(const gl::Context *context,
     if (textureObjFormat.hasDepthOrStencilBits())
     {
         // Depth stencil texture needs dedicated function.
-        return InitializeDepthStencilTextureContentsGPU(context, texture, textureObjFormat, index);
+        return InitializeDepthStencilTextureContentsGPU(context, texture, textureObjFormat, index,
+                                                        toNonZero);
     }
 
     ContextMtl *contextMtl = mtl::GetImpl(context);
@@ -595,8 +604,10 @@ angle::Result InitializeTextureContentsGPU(const gl::Context *context,
     if (channelsToInit == MTLColorWriteMaskAll)
     {
         // If all channels will be initialized, use clear loadOp.
-        Optional<MTLClearColor> blackColor = MTLClearColorMake(0, 0, 0, clearAlpha);
-        encoder = contextMtl->getRenderTargetCommandEncoderWithClear(tempRtt, blackColor);
+        double fillValue = toNonZero ? 0.5 : 0.0;
+        Optional<MTLClearColor> clearColor =
+            MTLClearColorMake(fillValue, fillValue, fillValue, clearAlpha);
+        encoder = contextMtl->getRenderTargetCommandEncoderWithClear(tempRtt, clearColor);
     }
     else
     {
@@ -612,17 +623,25 @@ angle::Result InitializeTextureContentsGPU(const gl::Context *context,
 
         ClearRectParams clearParams;
         ClearColorValue clearColor;
+        GLint fillValueInt   = toNonZero ? 85 : 0;  // 0x55
+        GLuint fillValueUInt = toNonZero ? 85 : 0;
+        float fillValueFloat = toNonZero ? 0.5f : 0.0f;
+
+        GLint alphaInt   = clearAlpha;
+        GLuint alphaUInt = clearAlpha;
+        float alphaFloat = static_cast<float>(clearAlpha);
+
         if (angleFormat.isSint())
         {
-            clearColor.setAsInt(0, 0, 0, clearAlpha);
+            clearColor.setAsInt(fillValueInt, fillValueInt, fillValueInt, alphaInt);
         }
         else if (angleFormat.isUint())
         {
-            clearColor.setAsUInt(0, 0, 0, clearAlpha);
+            clearColor.setAsUInt(fillValueUInt, fillValueUInt, fillValueUInt, alphaUInt);
         }
         else
         {
-            clearColor.setAsFloat(0, 0, 0, clearAlpha);
+            clearColor.setAsFloat(fillValueFloat, fillValueFloat, fillValueFloat, alphaFloat);
         }
         clearParams.clearColor     = clearColor;
         clearParams.dstTextureSize = texture->sizeAt0();
@@ -643,7 +662,8 @@ angle::Result InitializeTextureContentsGPU(const gl::Context *context,
 angle::Result InitializeDepthStencilTextureContentsGPU(const gl::Context *context,
                                                        const TextureRef &texture,
                                                        const Format &textureObjFormat,
-                                                       const ImageNativeIndex &index)
+                                                       const ImageNativeIndex &index,
+                                                       bool toNonZero)
 {
     const MipmapNativeLevel &level = index.getNativeLevel();
     // Use clear operation
@@ -658,11 +678,13 @@ angle::Result InitializeDepthStencilTextureContentsGPU(const gl::Context *contex
     {
         rtMTL.toRenderPassAttachmentDesc(&rpDesc.depthAttachment);
         rpDesc.depthAttachment.loadAction = MTLLoadActionClear;
+        rpDesc.depthAttachment.clearDepth = toNonZero ? 0.5 : 1.0;
     }
     if (angleFormat.stencilBits)
     {
         rtMTL.toRenderPassAttachmentDesc(&rpDesc.stencilAttachment);
         rpDesc.stencilAttachment.loadAction = MTLLoadActionClear;
+        rpDesc.stencilAttachment.clearStencil = toNonZero ? 0x55 : 0;
     }
     rpDesc.rasterSampleCount = texture->samples();
 
@@ -681,7 +703,7 @@ angle::Result ReadTexturePerSliceBytes(const gl::Context *context,
                                        const gl::Rectangle &fromRegion,
                                        const MipmapNativeLevel &mipLevel,
                                        uint32_t sliceOrDepth,
-                                       uint8_t *dataOut)
+                                       angle::Span<uint8_t> dataOut)
 {
     ASSERT(texture && texture->valid());
     ContextMtl *contextMtl = mtl::GetImpl(context);
@@ -890,9 +912,37 @@ angle::ObjCPtr<id<MTLLibrary>> CreateShaderLibrary(
         // Mark all positions in VS with attribute invariant as non-optimizable
         options.get().preserveInvariance = usesInvariance;
 
-        if (disableFastMath)
+// mathMode and mathFloatingPointFunctions are only available with macOS 15+ and iPhoneOS 18+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000 || __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000 || \
+    __TV_OS_VERSION_MAX_ALLOWED >= 180000 || TARGET_OS_VISION
+        if (@available(macOS 15.0, iOS 18.0, *))
         {
-            options.get().fastMathEnabled = false;
+            if (disableFastMath)
+            {
+                options.get().mathMode                   = MTLMathModeSafe;
+                options.get().mathFloatingPointFunctions = MTLMathFloatingPointFunctionsPrecise;
+            }
+            else
+            {
+                options.get().mathMode                   = MTLMathModeFast;
+                options.get().mathFloatingPointFunctions = MTLMathFloatingPointFunctionsFast;
+            }
+        }
+        else
+#endif
+        {
+            // Suppress `fastMathEnabled` deprecation warnings. The
+            // `fastMathEnabled` property must be used as a fallback in
+            // case the user is running an OS that is less than MacOS15.0
+            // or iOS18.0. There is no way to use compile-time guards to
+            // both avoid suppressing the warning and provide the API as
+            // a fallback.
+            // TODO (crbug.com/383994655): Remove deprecation supression
+            // once `fastMathEnabled` is no longer needed as a fallback.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            options.get().fastMathEnabled = !disableFastMath;
+#pragma clang diagnostic pop
         }
 
         options.get().languageVersion =
@@ -926,28 +976,9 @@ angle::ObjCPtr<id<MTLLibrary>> CreateShaderLibrary(
     return result;
 }
 
-angle::ObjCPtr<id<MTLLibrary>> CreateShaderLibraryFromBinary(id<MTLDevice> metalDevice,
-                                                             const uint8_t *data,
-                                                             size_t length,
-                                                             angle::ObjCPtr<NSError> *errorOut)
-{
-    angle::ObjCPtr<id<MTLLibrary>> result;
-    ANGLE_MTL_OBJC_SCOPE
-    {
-        NSError *nsError = nil;
-        angle::ObjCPtr binaryData = angle::adoptObjCPtr(
-            dispatch_data_create(data, length, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT));
-        result    = angle::adoptObjCPtr([metalDevice newLibraryWithData:binaryData.get()
-                                                               error:&nsError]);
-        *errorOut = std::move(nsError);
-    }
-    return result;
-}
-
 angle::ObjCPtr<id<MTLLibrary>> CreateShaderLibraryFromStaticBinary(
     id<MTLDevice> metalDevice,
-    const uint8_t *data,
-    size_t length,
+    angle::Span<const uint8_t> data,
     angle::ObjCPtr<NSError> *errorOut)
 {
     angle::ObjCPtr<id<MTLLibrary>> result;
@@ -955,9 +986,10 @@ angle::ObjCPtr<id<MTLLibrary>> CreateShaderLibraryFromStaticBinary(
     {
         NSError *nsError = nil;
         dispatch_queue_t queue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_BACKGROUND, 0);
-        angle::ObjCPtr binaryData = angle::adoptObjCPtr(dispatch_data_create(data, length, queue,
-                                                                             ^{
-                                                                             }));
+        angle::ObjCPtr binaryData =
+            angle::adoptObjCPtr(dispatch_data_create(data.data(), data.size_bytes(), queue,
+                                                     ^{
+                                                     }));
         result    = angle::adoptObjCPtr([metalDevice newLibraryWithData:binaryData.get()
                                                                error:&nsError]);
         *errorOut = std::move(nsError);
@@ -1168,13 +1200,6 @@ MTLWinding GetFrontfaceWinding(GLenum frontFaceMode, bool invert)
             UNREACHABLE();
             return MTLWindingClockwise;
     }
-}
-
-MTLPrimitiveTopologyClass GetPrimitiveTopologyClass(gl::PrimitiveMode mode)
-{
-    // NOTE(hqle): Support layered renderring in future.
-    // In non-layered rendering mode, unspecified is enough.
-    return MTLPrimitiveTopologyClassUnspecified;
 }
 
 MTLPrimitiveType GetPrimitiveType(gl::PrimitiveMode mode)

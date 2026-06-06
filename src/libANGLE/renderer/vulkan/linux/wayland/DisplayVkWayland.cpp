@@ -7,6 +7,10 @@
 //    Implements the class methods for DisplayVkWayland.
 //
 
+#ifdef UNSAFE_BUFFERS_BUILD
+#    pragma allow_unsafe_buffers
+#endif
+
 #include "libANGLE/renderer/vulkan/linux/wayland/DisplayVkWayland.h"
 
 #include <wayland-client.h>
@@ -80,7 +84,7 @@ bool DisplayVkWayland::isValidNativeWindow(EGLNativeWindowType window) const
 SurfaceImpl *DisplayVkWayland::createWindowSurfaceVk(const egl::SurfaceState &state,
                                                      EGLNativeWindowType window)
 {
-    return new WindowSurfaceVkWayland(state, window, mWaylandDisplay);
+    return new WindowSurfaceVkWayland(state, window);
 }
 
 egl::ConfigSet DisplayVkWayland::generateConfigs()

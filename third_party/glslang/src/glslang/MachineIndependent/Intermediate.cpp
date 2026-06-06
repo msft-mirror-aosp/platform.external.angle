@@ -118,7 +118,8 @@ TIntermSymbol* TIntermediate::addSymbol(const TType& type, const TSourceLoc& loc
 TIntermTyped* TIntermediate::addBinaryMath(TOperator op, TIntermTyped* left, TIntermTyped* right, const TSourceLoc& loc)
 {
     // No operations work on blocks
-    if (left->getType().getBasicType() == EbtBlock || right->getType().getBasicType() == EbtBlock)
+    if (left->getType().getBasicType() == EbtBlock || right->getType().getBasicType() == EbtBlock ||
+        left->getType().getBasicType() == EbtString || right->getType().getBasicType() == EbtString)
         return nullptr;
 
     // Convert "reference +/- int" and "reference - reference" to integer math
@@ -406,11 +407,15 @@ TIntermTyped* TIntermediate::addUnaryMath(TOperator op, TIntermTyped* child,
     }
 
     if (newType != EbtVoid) {
-        child = addConversion(op, TType(newType, EvqTemporary, child->getVectorSize(),
-                                                               child->getMatrixCols(),
-                                                               child->getMatrixRows(),
-                                                               child->isVector()),
-                              child);
+        TType newTType(newType, EvqTemporary, child->getVectorSize(), child->getMatrixCols(), child->getMatrixRows(), child->isVector());
+        if (child->getType().isLongVector()) {
+            newTType.shallowCopy(child->getType());
+            newTType.setBasicType(newType);
+            newTType.makeTemporary();
+            newTType.getQualifier().clear();
+        }
+
+        child = addConversion(op, newTType, child);
         if (child == nullptr)
             return nullptr;
     }
@@ -646,6 +651,12 @@ TIntermTyped* TIntermediate::createConversion(TBasicType convertTo, TIntermTyped
     }
 
     TType newType(convertTo, EvqTemporary, node->getVectorSize(), node->getMatrixCols(), node->getMatrixRows());
+    if (node->getType().isLongVector()) {
+        newType.shallowCopy(node->getType());
+        newType.setBasicType(convertTo);
+        newType.makeTemporary();
+        newType.getQualifier().clear();
+    }
     newNode = addUnaryNode(newOp, node, node->getLoc(), newType);
 
     if (node->getAsConstantUnion()) {
@@ -839,7 +850,8 @@ TIntermTyped* TIntermediate::addConversion(TOperator op, const TType& type, TInt
     // Reject implicit conversions to cooperative matrix types
     if (node->getType().isCoopMat() &&
         op != EOpConstructCooperativeMatrixNV &&
-        op != EOpConstructCooperativeMatrixKHR)
+        op != EOpConstructCooperativeMatrixKHR &&
+        op != glslang::EOpCompositeConstructCoopMatQCOM)
         return nullptr;
 
     if (node->getType().isTensorLayoutNV() ||
@@ -1857,7 +1869,7 @@ TOperator TIntermediate::mapTypeToConstructorOp(const TType& type) const
     if (type.isCoopMatKHR())
         return EOpConstructCooperativeMatrixKHR;
 
-    if (type.isCoopVecNV())
+    if (type.isCoopVecOrLongVector())
         return EOpConstructCooperativeVectorNV;
 
     switch (type.getBasicType()) {
@@ -2381,7 +2393,8 @@ TIntermTyped* TIntermediate::addSelection(TIntermTyped* cond, TIntermTyped* true
     trueBlock = std::get<0>(children);
     falseBlock = std::get<1>(children);
 
-    if (trueBlock == nullptr || falseBlock == nullptr)
+    if (trueBlock == nullptr || falseBlock == nullptr ||
+        trueBlock->getBasicType() == EbtString || falseBlock->getBasicType() == EbtString)
         return nullptr;
 
     // Handle a vector condition as a mix
@@ -2649,7 +2662,7 @@ const TIntermTyped* TIntermediate::traverseLValueBase(const TIntermTyped* node, 
 //
 // Create while and do-while loop nodes.
 //
-TIntermLoop* TIntermediate::addLoop(TIntermNode* body, TIntermTyped* test, TIntermTyped* terminal, bool testFirst,
+TIntermLoop* TIntermediate::addLoop(TIntermNode* body, TIntermNode* test, TIntermTyped* terminal, bool testFirst,
     const TSourceLoc& loc)
 {
     TIntermLoop* node = new TIntermLoop(body, test, terminal, testFirst);
@@ -2661,7 +2674,7 @@ TIntermLoop* TIntermediate::addLoop(TIntermNode* body, TIntermTyped* test, TInte
 //
 // Create a for-loop sequence.
 //
-TIntermAggregate* TIntermediate::addForLoop(TIntermNode* body, TIntermNode* initializer, TIntermTyped* test,
+TIntermAggregate* TIntermediate::addForLoop(TIntermNode* body, TIntermNode* initializer, TIntermNode* test,
     TIntermTyped* terminal, bool testFirst, const TSourceLoc& loc, TIntermLoop*& node)
 {
     node = new TIntermLoop(body, test, terminal, testFirst);
@@ -2712,11 +2725,92 @@ void TIntermBranch::updatePrecision(TPrecisionQualifier parentPrecision)
     }
 }
 
+struct TInvertYTraverser : public TIntermTraverser {
+    TInvertYTraverser(TIntermediate& inter)
+        : TIntermTraverser(true, false, false),
+          intermediate(inter) {}
+
+    bool visitAggregate(TVisit visit, TIntermAggregate* node) override
+    {
+        if (visit != EvPreVisit || node->getOp() != EOpSequence)
+            return true;
+
+        TIntermSequence& seq = node->getSequence();
+        for (size_t i = 0; i < seq.size(); ++i) {
+            TIntermBinary* assign = seq[i]->getAsBinaryNode();
+
+            if (!assign || assign->getOp() != EOpAssign)
+                continue;
+
+            const bool isPositionBuiltIn =
+                (assign->getLeft()->getType().getQualifier().builtIn == EbvPosition);
+            if (!isPositionBuiltIn)
+                continue;
+
+            // Skip step 3 of a prior transformation: rhs is our
+            // anonymous temp (id==0, EvqTemporary)
+            TIntermSymbol* rhsSym = assign->getRight()->getAsSymbolNode();
+            if (rhsSym && rhsSym->getId() == 0 && rhsSym->getName().empty())
+                continue;
+
+            const TSourceLoc& loc = assign->getLoc();
+            TIntermTyped* lhs = assign->getLeft();
+            TIntermTyped* rhs = assign->getRight();
+
+            TType tempType(EbtVoid);
+            tempType.shallowCopy(rhs->getType());
+            tempType.getQualifier().storage = EvqTemporary;
+            tempType.getQualifier().builtIn  = EbvNone;
+
+            TIntermAggregate* replacement = nullptr;
+
+            TIntermTyped* tempSym = intermediate.addSymbol(tempType, loc);
+            TIntermTyped* tmpRHS =
+                intermediate.addAssign(EOpAssign, tempSym, rhs, loc);
+            replacement =
+                intermediate.growAggregate(replacement, tmpRHS, loc);
+
+            TIntermTyped* tempSymL = intermediate.addSymbol(tempType, loc);
+            TIntermTyped* tempSymR = intermediate.addSymbol(tempType, loc);
+            TIntermTyped* index    = intermediate.addConstantUnion(1, loc);
+            TIntermTyped* lhsY     =
+                intermediate.addIndex(EOpIndexDirect, tempSymL, index, loc);
+            TIntermTyped* rhsY     =
+                intermediate.addIndex(EOpIndexDirect, tempSymR, index, loc);
+            const TType compType(rhs->getType(), 0);
+            lhsY->setType(compType);
+            rhsY->setType(compType);
+            TIntermTyped* yNeg =
+                intermediate.addUnaryMath(EOpNegative, rhsY, loc);
+            TIntermTyped* tmpYNeg =
+                intermediate.addAssign(EOpAssign, lhsY, yNeg, loc);
+            replacement =
+                intermediate.growAggregate(replacement, tmpYNeg);
+
+            TIntermTyped* tempSymFinal = intermediate.addSymbol(tempType, loc);
+            TIntermTyped* tmpLHS = intermediate.addAssign(EOpAssign, lhs, tempSymFinal, loc);
+            replacement = intermediate.growAggregate(replacement, tmpLHS);
+
+            replacement->setOperator(EOpSequence);
+            seq[i] = replacement;
+        }
+        return true;
+    }
+
+    TIntermediate& intermediate;
+};
+
+void TIntermediate::invertPositions(TIntermNode* root)
+{
+    TInvertYTraverser traverser(*this);
+    root->traverse(&traverser);
+}
+
 //
 // This is to be executed after the final root is put on top by the parsing
 // process.
 //
-bool TIntermediate::postProcess(TIntermNode* root, EShLanguage /*language*/)
+bool TIntermediate::postProcess(TIntermNode* root, EShLanguage language)
 {
     if (root == nullptr)
         return true;
@@ -2728,6 +2822,13 @@ bool TIntermediate::postProcess(TIntermNode* root, EShLanguage /*language*/)
 
     // Propagate 'noContraction' label in backward from 'precise' variables.
     glslang::PropagateNoContraction(*this);
+
+    if (invertY && getSource() == EShSourceGlsl &&
+        (language == EShLangVertex ||
+         language == EShLangGeometry ||
+         language == EShLangTessEvaluation)) {
+        invertPositions(root);
+    }
 
     switch (textureSamplerTransformMode) {
     case EShTexSampTransKeep:
@@ -3234,6 +3335,16 @@ bool TIntermediate::promoteBinary(TIntermBinary& node)
         }
     }
 
+    const bool hasCoopMat = left->getType().isCoopMat() || right->getType().isCoopMat();
+    const bool hasLimitedFloatCoopMat =
+        (left->getType().isCoopMat() &&
+         (left->getType().containsBFloat16() || left->getType().contains8BitFloat())) ||
+        (right->getType().isCoopMat() &&
+         (right->getType().containsBFloat16() || right->getType().contains8BitFloat()));
+
+    if (hasLimitedFloatCoopMat && op != EOpAssign)
+        return false;
+
     // Do general type checks against individual operands (comparing left and right is coming up, checking mixed shapes after that)
     switch (op) {
     case EOpLessThan:
@@ -3374,7 +3485,7 @@ bool TIntermediate::promoteBinary(TIntermBinary& node)
         break;
     }
 
-    if (left->getType().isCoopMat() || right->getType().isCoopMat()) {
+    if (hasCoopMat) {
         // Operations on two cooperative matrices must have identical types
         if (left->getType().isCoopMat() && right->getType().isCoopMat() &&
             left->getType() != right->getType()) {
@@ -3453,12 +3564,18 @@ bool TIntermediate::promoteBinary(TIntermBinary& node)
         return false;
     }
 
+    bool vectorAndLongVectorMatch = TType::vectorAndLongVectorMatch(left->getType(), right->getType());
+
     // Finish handling the case, for all ops, where both operands are scalars.
     if (left->isScalar() && right->isScalar())
         return true;
 
     // Finish handling the case, for all ops, where there are two vectors of different sizes
     if (left->isVector() && right->isVector() && left->getVectorSize() != right->getVectorSize() && right->getVectorSize() > 1)
+        return false;
+
+    // Finish handling the case, for all ops, where there are two vectors of different sizes
+    if (left->getType().isLongVector() && right->getType().isLongVector() && !left->getType().sameLongVectorShape(right->getType()))
         return false;
 
     //
@@ -3546,7 +3663,8 @@ bool TIntermediate::promoteBinary(TIntermBinary& node)
         break;
 
     case EOpAssign:
-        if (left->getVectorSize() != right->getVectorSize() || left->getMatrixCols() != right->getMatrixCols() || left->getMatrixRows() != right->getMatrixRows())
+        if ((left->getVectorSize() != right->getVectorSize() || left->getMatrixCols() != right->getMatrixCols() || left->getMatrixRows() != right->getMatrixRows()) &&
+            !vectorAndLongVectorMatch)
             return false;
         [[fallthrough]];
 
@@ -3573,7 +3691,7 @@ bool TIntermediate::promoteBinary(TIntermBinary& node)
             return false;
         if (left->isVector() && right->isVector() && left->getVectorSize() != right->getVectorSize())
             return false;
-        if (right->isVector() || right->isMatrix()) {
+        if ((right->isVector() || right->isMatrix()) && !vectorAndLongVectorMatch) {
             node.getWritableType().shallowCopy(right->getType());
             node.getWritableType().getQualifier().makeTemporary();
         }
@@ -3903,12 +4021,15 @@ void TIntermediate::performTextureUpgradeAndSamplerRemovalTransformation(TInterm
 const char* TIntermediate::getResourceName(TResourceType res)
 {
     switch (res) {
-    case EResSampler: return "shift-sampler-binding";
-    case EResTexture: return "shift-texture-binding";
-    case EResImage:   return "shift-image-binding";
-    case EResUbo:     return "shift-UBO-binding";
-    case EResSsbo:    return "shift-ssbo-binding";
-    case EResUav:     return "shift-uav-binding";
+    case EResSampler:         return "shift-sampler-binding";
+    case EResTexture:         return "shift-texture-binding";
+    case EResImage:           return "shift-image-binding";
+    case EResUbo:             return "shift-ubo-binding";
+    case EResSsbo:            return "shift-ssbo-binding";
+    case EResUav:             return "shift-uav-binding";
+    case EResCombinedSampler: return "shift-combined-sampler-binding";
+    case EResAs:              return "shift-as-binding";
+    case EResTensor:          return nullptr;
     default:
         assert(0); // internal error: should only be called with valid resource types.
         return nullptr;

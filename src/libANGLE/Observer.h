@@ -56,6 +56,9 @@ enum class SubjectMessage
     // to prevent having to flush pending commands and waiting for the GPU to become idle.
     InternalMemoryAllocationChanged,
 
+    // Indicate VkImage gets reallocated due to tile memory fallback. Only used by vulkan backend
+    VkImageChanged,
+
     // Indicates an external change to the default framebuffer.
     SurfaceChanged,
 
@@ -81,9 +84,6 @@ enum class SubjectMessage
     // texture may stay alive due to orphaning, but will no longer be directly accessible by the GL
     // API.
     TextureIDDeleted,
-
-    // Indicates that all pending updates are complete in the subject.
-    InitializationComplete,
 
     // Indicates a change in foveated rendering state in the subject.
     FoveatedRenderingStateChanged,
