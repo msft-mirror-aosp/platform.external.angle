@@ -1,4 +1,4 @@
-#define ANGLE_COMMIT_HASH "dbfb7aa2898b"
+#define ANGLE_COMMIT_HASH "dc32cd831434bf819b64b4f4aba80707cc57fd35"
 #define ANGLE_COMMIT_HASH_SIZE 12
 #define ANGLE_COMMIT_DATE "unknown date"
 #define ANGLE_COMMIT_POSITION 0
