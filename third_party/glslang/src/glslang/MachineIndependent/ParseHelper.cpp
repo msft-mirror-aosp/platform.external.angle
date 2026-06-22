@@ -530,6 +530,14 @@ TIntermTyped* TParseContext::handleVariable(const TSourceLoc& loc, TSymbol* symb
             }
         }
 
+        // Track use of gl_RayFlagsForceOpacityMicromap2StateEXT before the front-end
+        // constant fold loses the name. Referencing this built-in is the GLSL-level
+        // signal that the SPIR-V RayFlags bit ForceOpacityMicromap2StateKHR (0x400)
+        // will reach a trace / ray-query call, which requires the
+        // RayTracingOpacityMicromapEXT capability.
+        if (variable->getName() == "gl_RayFlagsForceOpacityMicromap2StateEXT")
+            intermediate.setUsesOpacityMicromap2StateFlag();
+
         if (variable->getType().getQualifier().isFrontEndConstant())
             node = intermediate.addConstantUnion(variable->getConstArray(), variable->getType(), loc);
         else
@@ -2946,18 +2954,37 @@ void TParseContext::memorySemanticsCheck(const TSourceLoc& loc, const TFunction&
 //
 // Assumes there has been a semantically correct match to a built-in function prototype.
 //
-void TParseContext::requireDerivativeLayout(const TSourceLoc& loc, const char* featureDesc)
+void TParseContext::requireDerivativeLayout(const TSourceLoc& loc, const char* featureDesc, bool isDerivativeOp)
 {
     if (language != EShLangCompute && language != EShLangTask && language != EShLangMesh)
         return;
 
-    if (language == EShLangCompute) {
-        const char* const derivativeExts[] = { E_GL_NV_compute_shader_derivatives, E_GL_KHR_compute_shader_derivatives };
-        requireExtensions(loc, 2, derivativeExts, featureDesc);
-    } else {
-        requireExtensions(loc, 1, &E_GL_KHR_compute_shader_derivatives, featureDesc);
+    // Prior to the compute shader derivatives extensions:
+    //  - texture operations using implicit derivatives could be treated as if
+    //    the base level of detail was zero. If neither of the compute shader
+    //    derivative extensions are enabled, we preserve that behavior to
+    //    avoid breaking existing shaders that may rely on that
+    //  - derivative operations (such as dFdx()) were only allowed in fragment
+    //    shaders, and can only be used in other stages if one of the
+    //    extensions are enabled.
+
+    if (isDerivativeOp) {
+        // GL_NV_compute_shader_derivative added support for derivative operations
+        // in compute shaders (only).
+        //  GL_KHR_compute_shader_derivatives extended this to
+        // task and mesh shaders.
+
+        if (language == EShLangCompute) {
+            const char* const derivativeExts[] = {E_GL_NV_compute_shader_derivatives,
+                                                  E_GL_KHR_compute_shader_derivatives};
+            requireExtensions(loc, 2, derivativeExts, featureDesc);
+        } else {
+            requireExtensions(loc, 1, &E_GL_KHR_compute_shader_derivatives, featureDesc);
+        }
     }
 
+    // GL_KHR_compute_shader_derivatives requires a derivative group mode to
+    // be specified. GL_NV_compute_shader_derivative does not.
     if (extensionTurnedOn(E_GL_KHR_compute_shader_derivatives) &&
         !intermediate.hasLayoutDerivativeModeNone())
         error(loc, "requires a derivative_group_quads* or derivative_group_linear* layout qualifier", featureDesc, "");
@@ -3006,7 +3033,7 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
     case EOpFwidth:
     case EOpFwidthFine:
     case EOpFwidthCoarse:
-        requireDerivativeLayout(loc, fnCandidate.getName().c_str());
+        requireDerivativeLayout(loc, fnCandidate.getName().c_str(), true);
         break;
 
     case EOpTextureGather:
@@ -3092,7 +3119,7 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
     case EOpTextureLod:
     {
         if (callNode.getOp() == EOpTexture && fnCandidate.getParamCount() > 2)
-            requireDerivativeLayout(loc, (fnCandidate.getName() + " with bias argument").c_str());
+            requireDerivativeLayout(loc, (fnCandidate.getName() + " with bias argument").c_str(), false);
 
         if ((fnCandidate.getParamCount() > 2) && ((*argp)[1]->getAsTyped()->getType().getBasicType() == EbtFloat) &&
             ((*argp)[1]->getAsTyped()->getType().getVectorSize() == 4) && fnCandidate[0].type->getSampler().shadow) {
@@ -3124,7 +3151,7 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
     case EOpTextureProj:
     case EOpSparseTexture:
     case EOpTextureQueryLod:
-        requireDerivativeLayout(loc, fnCandidate.getName().c_str());
+        requireDerivativeLayout(loc, fnCandidate.getName().c_str(), false);
         break;
 
     case EOpSparseTextureGather:
@@ -3210,7 +3237,7 @@ void TParseContext::builtInOpCheck(const TSourceLoc& loc, const TFunction& fnCan
     {
         if (callNode.getOp() == EOpTextureOffset || callNode.getOp() == EOpTextureProjOffset ||
             callNode.getOp() == EOpSparseTextureOffset)
-            requireDerivativeLayout(loc, fnCandidate.getName().c_str());
+            requireDerivativeLayout(loc, fnCandidate.getName().c_str(), false);
 
         // Handle texture-offset limits checking
         // Pick which argument has to hold constant offsets
@@ -7268,7 +7295,7 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
             error(loc, "needs a literal integer", "location", "");
         return;
     } else if (id == "set") {
-        if ((unsigned int)value >= TQualifier::layoutSetEnd)
+        if (!relaxSetBindingLimits() && value >= static_cast<int>(TQualifier::layoutSetEnd))
             error(loc, "set is too large", id.c_str(), "");
         else
             publicType.qualifier.layoutSet = value;
@@ -7280,7 +7307,7 @@ void TParseContext::setLayoutQualifier(const TSourceLoc& loc, TPublicType& publi
     } else if (id == "binding") {
         profileRequires(loc, ~EEsProfile, 420, E_GL_ARB_shading_language_420pack, "binding");
         profileRequires(loc, EEsProfile, 310, nullptr, "binding");
-        if ((unsigned int)value >= TQualifier::layoutBindingEnd)
+        if (!relaxSetBindingLimits() && value >= static_cast<int>(TQualifier::layoutBindingEnd))
             error(loc, "binding is too large", id.c_str(), "");
         else
             publicType.qualifier.layoutBinding = value;
@@ -7663,7 +7690,7 @@ void TParseContext::mergeObjectLayoutQualifiers(TQualifier& dst, const TQualifie
             dst.layoutOffset = src.layoutOffset;
         if (src.hasSet())
             dst.layoutSet = src.layoutSet;
-        if (src.layoutBinding != TQualifier::layoutBindingEnd)
+        if (src.hasBinding())
             dst.layoutBinding = src.layoutBinding;
 
         if (src.hasSpecConstantId())
@@ -7963,7 +7990,7 @@ void TParseContext::layoutTypeCheck(const TSourceLoc& loc, const TType& type)
                 error(loc, "sampler binding not less than gl_MaxCombinedTextureImageUnits", "binding", type.isArray() ? "(using array)" : "");
         }
         if (type.isAtomic() && !spvVersion.vulkanRelaxed) {
-            if (qualifier.layoutBinding >= (unsigned int)resources.maxAtomicCounterBindings) {
+            if (qualifier.layoutBinding >= resources.maxAtomicCounterBindings) {
                 error(loc, "atomic_uint binding is too large; see gl_MaxAtomicCounterBindings", "binding", "");
                 return;
             }
@@ -8842,7 +8869,7 @@ TIntermTyped* TParseContext::vkRelaxedRemapFunctionCall(const TSourceLoc& loc, T
 void TParseContext::declareTypeDefaults(const TSourceLoc& loc, const TPublicType& publicType)
 {
     if (publicType.basicType == EbtAtomicUint && publicType.qualifier.hasBinding()) {
-        if (publicType.qualifier.layoutBinding >= (unsigned int)resources.maxAtomicCounterBindings) {
+        if (publicType.qualifier.layoutBinding >= resources.maxAtomicCounterBindings) {
             error(loc, "atomic_uint binding is too large", "binding", "");
             return;
         }
@@ -8986,7 +9013,7 @@ bool TParseContext::vkRelaxedRemapUniformVariable(const TSourceLoc& loc, TString
     // do some checking on the type as it was declared
     layoutTypeCheck(loc, type);
 
-    int bufferBinding = TQualifier::layoutBindingEnd;
+    int bufferBinding = TQualifier::layoutNotSet;
     TVariable* updatedBlock = nullptr;
 
     // Convert atomic_uint into members of a buffer block
@@ -8999,7 +9026,7 @@ bool TParseContext::vkRelaxedRemapUniformVariable(const TSourceLoc& loc, TString
 
         // xxTODO: use logic from fixOffset() to apply explicit member offset
         bufferBinding = type.getQualifier().layoutBinding;
-        type.getQualifier().layoutBinding = TQualifier::layoutBindingEnd;
+        type.getQualifier().layoutBinding = TQualifier::layoutNotSet;
         type.getQualifier().explicitOffset = false;
         growAtomicCounterBlock(bufferBinding, loc, type, identifier, nullptr);
         updatedBlock = atomicCounterBuffers[bufferBinding];
