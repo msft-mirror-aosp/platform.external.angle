@@ -982,6 +982,7 @@ ci.thin_tester(
             target_bits = 64,
             target_platform = builder_config.target_platform.ANDROID,
         ),
+        use_test_trigger_cas = True,
         run_tests_serially = True,
     ),
     targets = targets.bundle(
@@ -1020,6 +1021,7 @@ ci.thin_tester(
             target_bits = 64,
             target_platform = builder_config.target_platform.ANDROID,
         ),
+        use_test_trigger_cas = True,
         run_tests_serially = True,
     ),
     targets = targets.bundle(
@@ -1122,6 +1124,7 @@ ci.thin_tester(
             target_bits = 64,
             target_platform = builder_config.target_platform.ANDROID,
         ),
+        use_test_trigger_cas = True,
         run_tests_serially = True,
     ),
     targets = targets.bundle(
@@ -1160,6 +1163,7 @@ ci.thin_tester(
             target_bits = 64,
             target_platform = builder_config.target_platform.ANDROID,
         ),
+        use_test_trigger_cas = True,
         run_tests_serially = True,
     ),
     targets = targets.bundle(
@@ -1199,6 +1203,7 @@ ci.thin_tester(
             target_bits = 64,
             target_platform = builder_config.target_platform.ANDROID,
         ),
+        use_test_trigger_cas = True,
         run_tests_serially = True,
     ),
     targets = targets.bundle(
@@ -1311,6 +1316,7 @@ ci.thin_tester(
             target_bits = 64,
             target_platform = builder_config.target_platform.LINUX,
         ),
+        use_test_trigger_cas = True,
         run_tests_serially = True,
     ),
     targets = targets.bundle(
@@ -1434,6 +1440,7 @@ ci.thin_tester(
             target_bits = 64,
             target_platform = builder_config.target_platform.LINUX,
         ),
+        use_test_trigger_cas = True,
         run_tests_serially = True,
     ),
     targets = targets.bundle(
@@ -2197,6 +2204,19 @@ ci.thin_tester(
             target_platform = builder_config.target_platform.WIN,
         ),
     ),
+    targets = targets.bundle(
+        targets = [
+            "swangle_win_asan_gtests",
+        ],
+        mixins = [
+            "win10_gce_gpu_pool",
+            "timeout_15m",
+        ],
+    ),
+    targets_settings = targets.settings(
+        browser_config = targets.browser_config.RELEASE,
+        os_type = targets.os_type.WINDOWS,
+    ),
     console_view_entry = consoles.console_view_entry(
         category = "test|win|x64|asan",
         short_name = "sws",
@@ -2220,6 +2240,19 @@ ci.thin_tester(
             target_platform = builder_config.target_platform.WIN,
         ),
         run_tests_serially = True,
+    ),
+    targets = targets.bundle(
+        targets = [
+            "swangle_gtests",
+        ],
+        mixins = [
+            "win10_gce_gpu_pool",
+            "timeout_15m",
+        ],
+    ),
+    targets_settings = targets.settings(
+        browser_config = targets.browser_config.RELEASE,
+        os_type = targets.os_type.WINDOWS,
     ),
     console_view_entry = consoles.console_view_entry(
         category = "test|win|x86|rel",
@@ -2249,6 +2282,11 @@ angle_linux_parent_builder(
             target_bits = 64,
             target_platform = builder_config.target_platform.LINUX,
         ),
+    ),
+    targets = targets.bundle(
+        additional_compile_targets = [
+            "noop_target",
+        ],
     ),
     # These GN args are not actually used since the trace tests do compilation
     # as part of running, but the recipe may try to "compile" as a side effect
@@ -2283,6 +2321,11 @@ angle_win_parent_builder(
             target_bits = 64,
             target_platform = builder_config.target_platform.WIN,
         ),
+    ),
+    targets = targets.bundle(
+        additional_compile_targets = [
+            "noop_target",
+        ],
     ),
     # These GN args are not actually used since the trace tests do compilation
     # as part of running, but the recipe may try to "compile" as a side effect
