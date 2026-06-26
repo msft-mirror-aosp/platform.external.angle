@@ -779,8 +779,6 @@ class Renderer : angle::NonCopyable
     void initOpenCLFeatures(const vk::ExtensionNameList &extensions,
                             const angle::FeatureOverrides &featureOverrides);
     void appBasedFeatureOverrides(const vk::ExtensionNameList &extensions);
-    // TODO (b/372694741): Remove once run-time control is supported.
-    void appBasedFeatureOverridesAndroidDesktop(const vk::ExtensionNameList &extensions);
     angle::Result initPipelineCache(vk::ErrorContext *context,
                                     vk::PipelineCache *pipelineCache,
                                     bool *success);
