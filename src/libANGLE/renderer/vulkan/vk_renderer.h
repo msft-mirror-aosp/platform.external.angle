@@ -235,7 +235,7 @@ class Renderer : angle::NonCopyable
     uint32_t getQueueFamilyIndex() const { return mCurrentQueueFamilyIndex; }
     const VkQueueFamilyProperties &getQueueFamilyProperties() const
     {
-        return mQueueFamilyProperties[mCurrentQueueFamilyIndex];
+        return mQueueFamilyProperties2[mCurrentQueueFamilyIndex].queueFamilyProperties;
     }
     const DeviceQueueIndex getDeviceQueueIndex(egl::ContextPriority priority) const
     {
@@ -731,7 +731,9 @@ class Renderer : angle::NonCopyable
                               const angle::FeatureOverrides &featureOverrides,
                               UseVulkanSwapchain useVulkanSwapchain,
                               angle::NativeWindowSystem nativeWindowSystem);
-    angle::Result createDeviceAndQueue(vk::ErrorContext *context, uint32_t queueFamilyIndex);
+    angle::Result createDeviceAndQueue(vk::ErrorContext *context,
+                                       uint32_t queueFamilyIndex,
+                                       VkQueueGlobalPriority globalPriority);
     void ensureCapsInitialized() const;
     void initializeValidationMessageSuppressions();
 
@@ -779,8 +781,6 @@ class Renderer : angle::NonCopyable
     void initOpenCLFeatures(const vk::ExtensionNameList &extensions,
                             const angle::FeatureOverrides &featureOverrides);
     void appBasedFeatureOverrides(const vk::ExtensionNameList &extensions);
-    // TODO (b/372694741): Remove once run-time control is supported.
-    void appBasedFeatureOverridesAndroidDesktop(const vk::ExtensionNameList &extensions);
     angle::Result initPipelineCache(vk::ErrorContext *context,
                                     vk::PipelineCache *pipelineCache,
                                     bool *success);
@@ -948,7 +948,7 @@ class Renderer : angle::NonCopyable
     angle::ShadingRateSet mSupportedFragmentShadingRatesEXT;
     angle::ShadingRateMap mSupportedFragmentShadingRateEXTSampleCounts;
 
-    std::vector<VkQueueFamilyProperties> mQueueFamilyProperties;
+    std::vector<VkQueueFamilyProperties2> mQueueFamilyProperties2;
     uint32_t mCurrentQueueFamilyIndex;
     uint32_t mMaxVertexAttribDivisor;
     VkDeviceSize mMaxVertexAttribStride;
