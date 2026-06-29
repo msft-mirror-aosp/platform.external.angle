@@ -948,6 +948,7 @@ cc_library_shared {
         "src/tests/egl_tests/EGLSyncTest.cpp",
         "src/tests/gl_tests/ActiveTextureCacheTest.cpp",
         "src/tests/gl_tests/AdvancedBlendTest.cpp",
+        "src/tests/gl_tests/AppBugWorkAroundTest.cpp",
         "src/tests/gl_tests/AtomicCounterBufferTest.cpp",
         "src/tests/gl_tests/AttributeLayoutTest.cpp",
         "src/tests/gl_tests/BPTCCompressedTextureTest.cpp",
