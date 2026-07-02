@@ -54,13 +54,13 @@ vars = {
   'checkout_angle_partition_alloc': False,
 
   # Version of Chromium our Chromium-based DEPS are mirrored from.
-  'chromium_revision': 'dbee1fed4ad0c8ad31c00aa87d8b7363e9e73027',
+  'chromium_revision': '67949328e19989e6c9fa0fec4bdb3dcf80ff38f9',
   # We never want to checkout chromium,
   # but need a dummy DEPS entry for the autoroller
   'dummy_checkout_chromium': False,
 
   # Current revision of VK-GL-CTS (a.k.a dEQP).
-  'vk_gl_cts_revision': '06ae3bf12ae573de7144c5935505993a07fe69d3',
+  'vk_gl_cts_revision': '720ad8c06472b9e408408072fac641676dceb5e7',
 
   # Current revision of googletest.
   'googletest_revision': '4fe3307fb2d9f86d19777c7eb0e4809e9694dde7',
@@ -559,7 +559,7 @@ vars = {
 deps = {
 
   'build': {
-    'url': Var('chromium_git') + '/chromium/src/build.git@19e7d21536b1ac6ba2ccea9c3c68552e1c152da1',
+    'url': Var('chromium_git') + '/chromium/src/build.git@ba1add1a1805362093509c804accf6ca9ee2676e',
     'condition': 'not build_with_chromium',
   },
 
@@ -577,7 +577,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/linux-${{arch}}',
-        'version': 'git_revision:760c6cc96824c1a851b4bcb8744c2141d6b57c0a',
+        'version': 'git_revision:f47f5396728771f1509dad386c7e7886743314b9',
       }
     ],
     'dep_type': 'cipd',
@@ -588,7 +588,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/mac-${{arch}}',
-        'version': 'git_revision:760c6cc96824c1a851b4bcb8744c2141d6b57c0a',
+        'version': 'git_revision:f47f5396728771f1509dad386c7e7886743314b9',
       }
     ],
     'dep_type': 'cipd',
@@ -610,7 +610,7 @@ deps = {
     'packages': [
       {
         'package': 'gn/gn/windows-amd64',
-        'version': 'git_revision:760c6cc96824c1a851b4bcb8744c2141d6b57c0a',
+        'version': 'git_revision:f47f5396728771f1509dad386c7e7886743314b9',
       }
     ],
     'dep_type': 'cipd',
@@ -618,7 +618,7 @@ deps = {
   },
 
   'testing': {
-    'url': '{chromium_git}/chromium/src/testing@be12a58c318a9cb293378e80c81faec7512acdc3',
+    'url': '{chromium_git}/chromium/src/testing@af71dad1f7c53c639aa6b3b599f4a7c08afeb6db',
     'condition': 'not build_with_chromium',
   },
 
@@ -1074,12 +1074,12 @@ deps = {
   },
 
   'third_party/llvm-libc/src': {
-    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libc.git@5a572b071a72061e4a47264b280250202cd39285',
+    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libc.git@5261bd3476629d9e314b7dc139e29c799702c9ba',
     'condition': 'not build_with_chromium',
   },
 
   'third_party/libunwind/src': {
-    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libunwind.git@1b601b7f07cd1511b4ba52bfe0625387f51f72a7',
+    'url': Var('chromium_git') + '/external/github.com/llvm/llvm-project/libunwind.git@557780c9ee8e13652d7c98cda183f12a0f3186cf',
     'condition': 'not build_with_chromium',
   },
 
@@ -1196,7 +1196,7 @@ deps = {
   },
 
   'third_party/rust': {
-    'url': Var('chromium_git') + '/chromium/src/third_party/rust@9bcbc576725c2fe6cf9c3b4c9db8aefbf9d99553',
+    'url': Var('chromium_git') + '/chromium/src/third_party/rust@2eeb4055f56ddf230e20850cdd0539e3f8d92995',
     'condition': 'not build_with_chromium',
   },
 
@@ -1217,7 +1217,7 @@ deps = {
   },
 
   'third_party/SwiftShader': {
-    'url': Var('swiftshader_git') + '/SwiftShader@f3e464b1e56795940f826a972b39e19bd9f6ac6c',
+    'url': Var('swiftshader_git') + '/SwiftShader@7868bf37d5b22345a6039fe03803243a8cff77e9',
     'condition': 'not build_with_chromium',
   },
 
@@ -1237,7 +1237,7 @@ deps = {
   },
 
   'third_party/vulkan-deps': {
-    'url': Var('chromium_git') + '/vulkan-deps@245a3bb1956d59c70b29d36a49d2ce361cca75de',
+    'url': Var('chromium_git') + '/vulkan-deps@be1dae5413d9193765e5ca1c0232eb1f96a056c5',
     'condition': 'not build_with_chromium',
   },
 
@@ -1287,7 +1287,7 @@ deps = {
   },
 
   'third_party/vulkan-validation-layers/src': {
-    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-ValidationLayers@0f55a7e0cc8e4beb8e9c5c6534cfbfe147582830',
+    'url': '{chromium_git}/external/github.com/KhronosGroup/Vulkan-ValidationLayers@5d997aa2b75e384f0f064630144df5d196034ea5',
     'condition': 'not build_with_chromium',
   },
 
@@ -1319,7 +1319,7 @@ deps = {
   },
 
   'tools/clang': {
-    'url': Var('chromium_git') + '/chromium/src/tools/clang.git@66934666a7c7151a24f4ed95e7e94ef8664de057',
+    'url': Var('chromium_git') + '/chromium/src/tools/clang.git@6274fc670e22b848c562a185edb3ec2fbe5697b5',
     # Needed on Mac in order to get the hashes for dsymutil.
     # Needed on other platforms since //build/config/config/BUILD.gn depends on
     # //tools/clang/scripts/update.py.
@@ -1361,7 +1361,7 @@ deps = {
   },
 
   'tools/perf': {
-    'url': Var('chromium_git') + '/chromium/src/tools/perf@677acf1495ddc011ae46148e9d8db09ade9c9f45',
+    'url': Var('chromium_git') + '/chromium/src/tools/perf@11b426dc1df8ce3db486127694fb4dfc35081d2f',
     'condition': 'not build_with_chromium',
   },
 
