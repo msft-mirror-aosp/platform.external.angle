@@ -56,7 +56,7 @@ public final class AngleNativeTest extends NativeActivity {
                 androidx.test.platform.app.InstrumentationRegistry.getArguments()
                         .getString("collect_test_only");
         if (collectTestOnly != null) {
-            commandLineFlags += " --list-tests ";
+            commandLineFlags += " --gtest_list_tests ";
         }
 
         return commandLineFlags;
