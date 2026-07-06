@@ -27,7 +27,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.stream.Stream;
 
 public final class AngleNativeTest extends NativeActivity {
     private static final String TAG = "AngleNativeTest";
@@ -71,8 +70,11 @@ public final class AngleNativeTest extends NativeActivity {
                 File[] children = cacheDir.listFiles();
                 if (children != null) {
                     for (File child : children) {
-                        try (Stream<Path> stream = Files.walk(child.toPath())) {
-                            stream.map(Path::toFile).forEach(java.io.File::delete);
+                        try {
+                            Files.walk(child.toPath())
+                                    .sorted(java.util.Comparator.reverseOrder())
+                                    .map(Path::toFile)
+                                    .forEach(File::delete);
                         } catch (IOException e) {
                             Log.e(TAG, "Failed to delete shader cache File '" + child + "': ", e);
                         }
