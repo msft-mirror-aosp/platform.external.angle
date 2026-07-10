@@ -370,24 +370,54 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
                 System.currentTimeMillis() - mStartTime, new HashMap<String, Metric>());
     }
 
-    // TODO(b/452136647): Support outputting the list of tests into the output.json in ANGLE E2E
-    // GoogleTest harness w/ --list-tests flag specified.
     /**
      * Parses the test list from the stdout file (out.txt).
      *
-     * <p>The out.txt file is expected to contain a section listing the tests, enclosed by "Tests
-     * list:" and "End tests list.". Each line between these markers is considered a test name.
+     * <p>The out.txt file is expected to contain the standard hierarchical GoogleTest list where
+     * test suites end with a period and test cases are indented. Parameterized tests may include
+     * comments starting with a '#' character.
      *
      * <pre>
      * Example format:
      * ... other logs ...
-     * Tests list:
-     * TestSuite1.Test1
-     * TestSuite1.Test2
-     * TestSuite2.TestA
-     * End tests list.
+     * ActiveTextureCacheTest.
+     *   UniformChangeUpdatesActiveTextureCache/ES2_Vulkan
+     *   UniformChangeUpdatesActiveTextureCache/ES3_Vulkan
+     *   HypotheticalTest/0  # GetParam() = ...
      * ... other logs ...
      * </pre>
+     *
+     * @param file The file containing the test list.
+     * @return A list of parsed test names.
+     * @throws IOException If an I/O error occurs reading from the file.
+     */
+    private List<String> extractTestNamesFromFile(File file) throws IOException {
+        List<String> testNames = new ArrayList<>();
+        String currentSuite = "";
+
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (!line.isEmpty() && line.charAt(0) != ' ' && line.endsWith(".")) {
+                    String trimmed = line.trim();
+                    if (!trimmed.contains(" ")) {
+                        currentSuite = trimmed;
+                    }
+                } else if (line.startsWith("  ") && !currentSuite.isEmpty()) {
+                    String testMethod = line.split("#")[0].trim();
+                    if (!testMethod.isEmpty() && !testMethod.contains(" ")) {
+                        testNames.add(currentSuite + testMethod);
+                    }
+                }
+            }
+        }
+        return testNames;
+    }
+
+    // TODO(b/452136647): Support outputting the list of tests into the output.json in ANGLE E2E
+    // GoogleTest harness w/ --gtest_list_tests flag specified.
+    /**
+     * Finds the stdout file (out.txt), extracts the test names, and reports them to the listener.
      *
      * @param listener The test invocation listener.
      * @return true if the test list was successfully parsed and reported, false otherwise.
@@ -405,26 +435,16 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
             CLog.e(TAG, "Failed to read log file: %s", e);
             return false;
         }
-        List<String> testNames = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(new FileReader(stdoutFile))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (!line.startsWith("Tests list:")) {
-                    continue;
-                }
-                break;
-            }
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("End tests list.")) {
-                    break;
-                }
-                if (!line.trim().isEmpty()) {
-                    testNames.add(line.trim());
-                }
-            }
+        List<String> testNames;
+        try {
+            testNames = extractTestNamesFromFile(stdoutFile);
         } catch (IOException e) {
             CLog.e(TAG, "Failed to parse log file: %s", e);
             return false;
+        } finally {
+            if (stdoutFile != null) {
+                stdoutFile.delete();
+            }
         }
         // Record the list result.
         listener.testRunStarted("CtsAngleEnd2EndTestCases", testNames.size());
