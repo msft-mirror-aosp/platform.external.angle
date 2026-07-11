@@ -195,6 +195,8 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
             final String pkgs = getGlobalSetting(mDevice, SETTINGS_GLOBAL_DRIVER_PKGS);
             final String values = getGlobalSetting(mDevice, SETTINGS_GLOBAL_DRIVER_VALUES);
             result = pkgs.equals(ANGLE_E2E_TEST_PKG_NAME) && values.equals(ANGLE_DRIVER_NAME);
+        } catch (DeviceNotAvailableException e) {
+            throw e;
         } catch (Exception e) {
             CLog.e(
                     TAG,
@@ -207,12 +209,14 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
         return result;
     }
 
-    private void restoreSetting(String key, String value) {
+    private void restoreSetting(String key, String value) throws DeviceNotAvailableException {
         if (value == null) {
             return;
         }
         try {
             setGlobalSetting(mDevice, key, value);
+        } catch (DeviceNotAvailableException e) {
+            throw e;
         } catch (Exception e) {
             CLog.e("Error restoring setting(%s=%s): %s", key, value, e);
         }
@@ -260,31 +264,24 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
         }
     }
 
-    private void collectDeviceLogs(ITestInvocationListener listener) {
+    private void collectDeviceLogs(ITestInvocationListener listener)
+            throws DeviceNotAvailableException {
         // Separate try-catch blocks so we collect as many logs as are available, without them
         // affecting each other.
-        try {
-            final String stdoutPath = getDeviceFilePath(STDOUT_FILE_NAME).toString();
-            final File stdoutFile = mDevice.pullFile(stdoutPath);
-            if (stdoutFile != null) {
-                try (FileInputStreamSource data = new FileInputStreamSource(stdoutFile)) {
-                    listener.testLog("out", LogDataType.TEXT, data);
-                }
+        final String stdoutPath = getDeviceFilePath(STDOUT_FILE_NAME).toString();
+        final File stdoutFile = mDevice.pullFile(stdoutPath);
+        if (stdoutFile != null) {
+            try (FileInputStreamSource data = new FileInputStreamSource(stdoutFile)) {
+                listener.testLog("out", LogDataType.TEXT, data);
             }
-        } catch (DeviceNotAvailableException e) {
-            CLog.e(TAG, "Failed to read log file: %s", e);
         }
 
-        try {
-            final String resultsPath = getDeviceFilePath(RESULTS_FILE_NAME).toString();
-            final File resultsFile = mDevice.pullFile(resultsPath);
-            if (resultsFile != null) {
-                try (FileInputStreamSource data = new FileInputStreamSource(resultsFile)) {
-                    listener.testLog("output", LogDataType.JSON, data);
-                }
+        final String resultsPath = getDeviceFilePath(RESULTS_FILE_NAME).toString();
+        final File resultsFile = mDevice.pullFile(resultsPath);
+        if (resultsFile != null) {
+            try (FileInputStreamSource data = new FileInputStreamSource(resultsFile)) {
+                listener.testLog("output", LogDataType.JSON, data);
             }
-        } catch (DeviceNotAvailableException e) {
-            CLog.e(TAG, "Failed to read log file: %s", e);
         }
     }
 
@@ -422,17 +419,13 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
      * @param listener The test invocation listener.
      * @return true if the test list was successfully parsed and reported, false otherwise.
      */
-    private boolean parseListResults(ITestInvocationListener listener) {
+    private boolean parseListResults(ITestInvocationListener listener)
+            throws DeviceNotAvailableException {
         File stdoutFile = null;
-        try {
-            final String stdoutPath = getDeviceFilePath(STDOUT_FILE_NAME).toString();
-            stdoutFile = mDevice.pullFile(stdoutPath);
-            if (stdoutFile == null) {
-                CLog.e(TAG, "Failed to read log file: %s", stdoutPath);
-                return false;
-            }
-        } catch (DeviceNotAvailableException e) {
-            CLog.e(TAG, "Failed to read log file: %s", e);
+        final String stdoutPath = getDeviceFilePath(STDOUT_FILE_NAME).toString();
+        stdoutFile = mDevice.pullFile(stdoutPath);
+        if (stdoutFile == null) {
+            CLog.e(TAG, "Failed to read log file: %s", stdoutPath);
             return false;
         }
         List<String> testNames;
@@ -502,30 +495,33 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
             }
         }
 
-        // Delete stale test results from old runs.
-        // Note we are only deleting the results file. Leave stdout for `AngleEnd2EndTestsHelper`.
-        Path testResultsPath = getDeviceFilePath(RESULTS_FILE_NAME);
-        mDevice.deleteFile(testResultsPath.toString());
-
-        if (!mOverrideExpectationsFile.isEmpty()) {
-            // Note: This hardcoded path must match the destination path configured
-            // by the FilePusher target_preparer in external/angle/android/cts/AndroidTest.xml.
-            // The default expectation file will be restored on each invocation of the test.
-            final String defaultExpectationsPath =
-                    "/sdcard/chromium_tests_root/src/tests/angle_end2end_tests_expectations.txt";
-            if (!mDevice.doesFileExist(mOverrideExpectationsFile)) {
-                throw new IllegalArgumentException(
-                        "Override expectations file not found on device: "
-                                + mOverrideExpectationsFile);
-            }
-            CLog.i("Overriding ANGLE test expectations with: " + mOverrideExpectationsFile);
-            // This overwritten file is ephemeral. It will be replaced by the default expectations
-            // and cleaned up natively by AndroidTest.xml on each test invocation.
-            mDevice.executeShellCommand(
-                    "cp " + mOverrideExpectationsFile + " " + defaultExpectationsPath);
-        }
-
+        boolean deviceLost = false;
         try {
+            // Delete stale test results from old runs.
+            // Note we are only deleting the results file.
+            // Leave stdout for `AngleEnd2EndTestsHelper`.
+            Path testResultsPath = getDeviceFilePath(RESULTS_FILE_NAME);
+            mDevice.deleteFile(testResultsPath.toString());
+
+            if (!mOverrideExpectationsFile.isEmpty()) {
+                // Note: This hardcoded path must match the destination path configured
+                // by the FilePusher target_preparer in external/angle/android/cts/AndroidTest.xml.
+                // The default expectation file will be restored on each invocation of the test.
+                final String defaultExpectationsPath =
+                        "/sdcard/chromium_tests_root/src/tests/"
+                                + "angle_end2end_tests_expectations.txt";
+                if (!mDevice.doesFileExist(mOverrideExpectationsFile)) {
+                    throw new IllegalArgumentException(
+                            "Override expectations file not found on device: "
+                                    + mOverrideExpectationsFile);
+                }
+                CLog.i("Overriding ANGLE test expectations with: " + mOverrideExpectationsFile);
+                // This overwritten file is ephemeral. It will be replaced by the default
+                // expectations and cleaned up natively by AndroidTest.xml on each test invocation.
+                mDevice.executeShellCommand(
+                        "cp " + mOverrideExpectationsFile + " " + defaultExpectationsPath);
+            }
+
             // We don't have feedback for individual test progress, so set all the timeouts to the
             // Enforce safety limits: Min 1 min, Max 240 mins (4 hours)
             int maxAllowedMinutes =
@@ -578,15 +574,7 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
                 opts.addInstrumentationArg("collect_test_only", "1");
             }
             runDeviceTests(opts);
-        } catch (DeviceNotAvailableException e) {
-            // Only handle DeviceNotAvailableException and mark the whole invocation as failed,
-            // since it means we can't get any device logs or results to parse for pass/fail/crash.
-            String errorMsg = String.format("Device lost: %s", e);
-            FailureDescription failure =
-                    FailureDescription.create(errorMsg)
-                            .setErrorIdentifier(TestErrorIdentifier.TEST_ABORTED);
-            listener.invocationFailed(failure);
-        } finally {
+
             collectDeviceLogs(listener);
 
             if (mCollectTestsOnly) {
@@ -601,7 +589,8 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
                 Optional<JSONObject> testResults = getTestResults();
                 if (testResults.isEmpty()) {
                     final String errorMsg = "Failed to get test results";
-                    // Mark the whole invocation as failed, since we haven't started recording the
+                    // Mark the whole invocation as failed, since we haven't started recording
+                    // the
                     // test results yet.
                     FailureDescription failure =
                             FailureDescription.create(errorMsg)
@@ -611,8 +600,21 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
                     parseResults(listener, testResults.get());
                 }
             }
-
-            cleanUpAngleGLSettings();
+        } catch (DeviceNotAvailableException e) {
+            deviceLost = true;
+            // Only handle DeviceNotAvailableException and mark the whole invocation as failed,
+            // since it means we can't get any device logs or results to parse for pass/fail/crash.
+            String errorMsg = String.format("Device lost: %s", e);
+            FailureDescription failure =
+                    FailureDescription.create(errorMsg)
+                            .setErrorIdentifier(TestErrorIdentifier.TEST_ABORTED)
+                            .setCause(e);
+            listener.invocationFailed(failure);
+            throw e;
+        } finally {
+            if (!deviceLost) {
+                cleanUpAngleGLSettings();
+            }
         }
     }
 
