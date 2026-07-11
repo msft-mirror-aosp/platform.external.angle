@@ -1101,7 +1101,6 @@ cc_library_shared {
         "src/tests/gl_tests/VulkanExternalImageTest.cpp",
         "src/tests/gl_tests/VulkanImageTest.cpp",
         "src/tests/gl_tests/VulkanPerformanceCounterTest.cpp",
-        "src/tests/gl_tests/WEBGLVideoTextureTest.cpp",
         "src/tests/gl_tests/WebGLCompatibilityTest.cpp",
         "src/tests/gl_tests/WebGLCompressedTextureAvailabilityTest.cpp",
         "src/tests/gl_tests/WebGLFramebufferTest.cpp",
