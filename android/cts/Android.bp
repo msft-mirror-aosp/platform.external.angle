@@ -68,3 +68,22 @@ java_test_host {
         "angle_end2end_tests_expectations.txt",
     ],
 }
+
+java_test_host {
+    name: "AngleEnd2EndHostUnitTests",
+    test_config: "AngleEnd2EndHostUnitTests.xml",
+    test_suites: ["general-tests"],
+    srcs: ["tests/src/**/*.java"],
+    libs: [
+        "compatibility-host-util",
+        "compatibility-tradefed",
+        "cts-tradefed",
+        "tradefed",
+    ],
+    static_libs: [
+        "AngleEnd2EndTestsHostLibrary",
+        "junit",
+        "mockito",
+        "objenesis",
+    ],
+}
