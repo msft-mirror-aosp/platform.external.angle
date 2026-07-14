@@ -572,11 +572,10 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
                 opts.addInstrumentationArg("gtest_filter", gtestFilter);
             }
             if (mCollectTestsOnly) {
-                // Pass along any value to avoid causing the invocation error, the recipitent side
-                // only checks if the argument is null or not.
-                opts.addInstrumentationArg("collect_test_only", "1");
+                runCollectTestsOnly(opts, listener);
+            } else {
+                runTests(opts, listener);
             }
-            runDeviceTests(opts);
 
             collectDeviceLogs(listener);
 
@@ -619,6 +618,19 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
                 cleanUpAngleGLSettings();
             }
         }
+    }
+
+    void runCollectTestsOnly(DeviceTestRunOptions opts, ITestInvocationListener listener)
+            throws DeviceNotAvailableException {
+        // Pass along any value to avoid causing the invocation error, the recipitent side
+        // only checks if the argument is null or not.
+        opts.addInstrumentationArg("collect_test_only", "1");
+        runDeviceTests(opts);
+    }
+
+    void runTests(DeviceTestRunOptions opts, ITestInvocationListener listener)
+            throws DeviceNotAvailableException {
+        runDeviceTests(opts);
     }
 
     /** {@inheritDoc} */
