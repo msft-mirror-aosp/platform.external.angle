@@ -93,15 +93,15 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
     @Option(name = "skip-api-level-check", description = "Skip API level check. Default is false.")
     private boolean mSkipApiLevelCheck = false;
 
-    private static final int DEFAULT_MAX_TIMEOUT_MINUTES = 60;
+    private static final int DEFAULT_MAX_TIMEOUT_MINUTES = 240;
 
     @Option(
             name = "cts-module-timeout-minutes",
             description =
-                    "Timeout for the entire CTS module in minutes. Default is 240. Max is "
+                    "Timeout for the entire CTS module in minutes. Default is 60. Max is "
                             + DEFAULT_MAX_TIMEOUT_MINUTES
                             + " minutes.")
-    private int mCtsModuleTimeoutMinutes = 240;
+    private int mCtsModuleTimeoutMinutes = 60;
 
     @Option(
             name = "allow-unbounded-timeouts",
