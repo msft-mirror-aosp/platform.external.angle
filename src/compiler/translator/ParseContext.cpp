@@ -10804,7 +10804,7 @@ void TParseContext::addAndCheckOutputVaryings(const TVariable &variable, const T
         return;
     }
 
-    if (!mCompileOptions.limitOutputVaryingsAtCompileTime)
+    if (!mCompileOptions.limitOutputVaryingsTo256)
     {
         return;
     }
@@ -10824,10 +10824,11 @@ void TParseContext::addAndCheckOutputVaryings(const TVariable &variable, const T
     mNumOutputVaryingComponents =
         checkedNum.ValueOrDefault(std::numeric_limits<unsigned int>::max());
 
-    unsigned int cap =
-        static_cast<unsigned int>(std::max(0, mResources.MaxVertexOutputVectors)) * 4u;
-
-    if (mNumOutputVaryingComponents > cap)
+    // The cap to 256 vec4s = 1024 components seems somewhat arbitrary, but this is intended as a
+    // workaround for a specific driver bug, and this limit being much
+    // higher than the device limits (mResources.MaxVertexOutputVectors *
+    // 4), it avoids regressing both tests and applications.
+    if (mNumOutputVaryingComponents > 1024)
     {
         error(line, "Too many declared shader output varying components for this device",
               variable.name());

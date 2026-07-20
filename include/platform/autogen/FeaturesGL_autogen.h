@@ -722,8 +722,8 @@ struct FeaturesGL : FeatureSetBase
         &members,
     };
 
-    FeatureInfo limitOutputVaryingsAtCompileTimeForWebgl = {
-        "limitOutputVaryingsAtCompileTimeForWebgl",
+    FeatureInfo limitOutputVaryingsTo256AtCompileTime = {
+        "limitOutputVaryingsTo256AtCompileTime",
         FeatureCategory::OpenGLWorkarounds,
         &members,
     };
