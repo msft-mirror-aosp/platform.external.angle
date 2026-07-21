@@ -180,7 +180,7 @@ struct ShCompileOptions
     uint64_t validateAST : 1;
 
     // Limit the number of output varyings allowed in vertex shaders to work around driver bugs.
-    uint64_t limitOutputVaryingsAtCompileTime : 1;
+    uint64_t limitOutputVaryingsTo256 : 1;
 
     // Emits #line directives in HLSL.
     uint64_t lineDirectives : 1;

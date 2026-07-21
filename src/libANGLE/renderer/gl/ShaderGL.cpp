@@ -271,9 +271,9 @@ std::shared_ptr<ShaderTranslateTask> ShaderGL::compile(const gl::Context *contex
         options->expandFragmentOutputsToVec4 = true;
     }
 
-    if (features.limitOutputVaryingsAtCompileTimeForWebgl.enabled && context->isWebGL())
+    if (features.limitOutputVaryingsTo256AtCompileTime.enabled)
     {
-        options->limitOutputVaryingsAtCompileTime = true;
+        options->limitOutputVaryingsTo256 = true;
     }
 
     return std::shared_ptr<ShaderTranslateTask>(
