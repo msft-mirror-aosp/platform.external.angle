@@ -3182,6 +3182,8 @@ cc_genrule {
         "src/compiler/translator/tree_ops/glsl/RewriteRepeatedAssignToSwizzled.h",
         "src/compiler/translator/tree_ops/glsl/UseInterfaceBlockFields.cpp",
         "src/compiler/translator/tree_ops/glsl/UseInterfaceBlockFields.h",
+        "src/compiler/translator/tree_ops/glsl/WrapStructConstructors.cpp",
+        "src/compiler/translator/tree_ops/glsl/WrapStructConstructors.h",
         "src/compiler/translator/tree_ops/glsl/apple/AddAndTrueToLoopCondition.cpp",
         "src/compiler/translator/tree_ops/glsl/apple/AddAndTrueToLoopCondition.h",
         "src/compiler/translator/tree_ops/glsl/apple/RewriteRowMajorMatrices.cpp",
