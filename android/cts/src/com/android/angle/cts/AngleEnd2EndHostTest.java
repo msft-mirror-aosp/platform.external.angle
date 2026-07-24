@@ -93,7 +93,7 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
     @Option(name = "skip-api-level-check", description = "Skip API level check. Default is false.")
     private boolean mSkipApiLevelCheck = false;
 
-    private static final int DEFAULT_MAX_TIMEOUT_MINUTES = 240;
+    static final int DEFAULT_MAX_TIMEOUT_MINUTES = 240;
 
     @Option(
             name = "cts-module-timeout-minutes",
@@ -154,7 +154,7 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
         device.executeShellCommand("am refresh-settings-cache");
     }
 
-    private TestDescription createTestDescription(String testName) {
+    TestDescription createTestDescription(String testName) {
         // Example input:
         // CTS host Java pkg/class name:   com.android.angle.cts.AngleEnd2EndHostTest
         // GoogleTest C++ class/test name: BasicUniformUsageTest.Integer/ES2_Vulkan
@@ -388,7 +388,7 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
      * @return A list of parsed test names.
      * @throws IOException If an I/O error occurs reading from the file.
      */
-    private List<String> extractTestNamesFromFile(File file) throws IOException {
+    List<String> extractTestNamesFromFile(File file) throws IOException {
         List<String> testNames = new ArrayList<>();
         String currentSuite = "";
 
@@ -454,6 +454,12 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
     private boolean isAngleDefaultDriver() throws DeviceNotAvailableException {
         String eglDriver = mDevice.executeShellCommand("getprop ro.hardware.egl").trim();
         return eglDriver.equals("angle");
+    }
+
+    int getClampedTimeoutMinutes() {
+        int maxAllowedMinutes =
+                mAllowUnboundedTimeouts ? Integer.MAX_VALUE : DEFAULT_MAX_TIMEOUT_MINUTES;
+        return Math.max(1, Math.min(mCtsModuleTimeoutMinutes, maxAllowedMinutes));
     }
 
     /** {@inheritDoc} */
@@ -524,10 +530,7 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
 
             // We don't have feedback for individual test progress, so set all the timeouts to the
             // Enforce safety limits: Min 1 min, Max 240 mins (4 hours)
-            int maxAllowedMinutes =
-                    mAllowUnboundedTimeouts ? Integer.MAX_VALUE : DEFAULT_MAX_TIMEOUT_MINUTES;
-            int clampedTimeoutMinutes =
-                    Math.max(1, Math.min(mCtsModuleTimeoutMinutes, maxAllowedMinutes));
+            int clampedTimeoutMinutes = getClampedTimeoutMinutes();
 
             CLog.i("CTS module timeout: %d minutes.", clampedTimeoutMinutes);
 
@@ -569,11 +572,10 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
                 opts.addInstrumentationArg("gtest_filter", gtestFilter);
             }
             if (mCollectTestsOnly) {
-                // Pass along any value to avoid causing the invocation error, the recipitent side
-                // only checks if the argument is null or not.
-                opts.addInstrumentationArg("collect_test_only", "1");
+                runCollectTestsOnly(opts, listener);
+            } else {
+                runTests(opts, listener);
             }
-            runDeviceTests(opts);
 
             collectDeviceLogs(listener);
 
@@ -616,6 +618,19 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
                 cleanUpAngleGLSettings();
             }
         }
+    }
+
+    void runCollectTestsOnly(DeviceTestRunOptions opts, ITestInvocationListener listener)
+            throws DeviceNotAvailableException {
+        // Pass along any value to avoid causing the invocation error, the recipitent side
+        // only checks if the argument is null or not.
+        opts.addInstrumentationArg("collect_test_only", "1");
+        runDeviceTests(opts);
+    }
+
+    void runTests(DeviceTestRunOptions opts, ITestInvocationListener listener)
+            throws DeviceNotAvailableException {
+        runDeviceTests(opts);
     }
 
     /** {@inheritDoc} */

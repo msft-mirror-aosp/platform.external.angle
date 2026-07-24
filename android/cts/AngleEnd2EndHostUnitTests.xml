@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<configuration description="Config for AngleEnd2EndHostUnitTests">
+    <option name="test-suite-tag" value="apct" />
+    <option name="test-suite-tag" value="apct-unit-tests" />
+    <option name="null-device" value="true" />
+
+    <test class="com.android.tradefed.testtype.HostTest" >
+        <option name="jar" value="AngleEnd2EndHostUnitTests.jar" />
+    </test>
+</configuration>
