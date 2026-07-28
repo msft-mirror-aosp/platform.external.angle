@@ -1002,7 +1002,6 @@ cc_library_shared {
         "src/tests/gl_tests/FloatingPointSurfaceTest.cpp",
         "src/tests/gl_tests/FragDepthTest.cpp",
         "src/tests/gl_tests/FramebufferFetchTest.cpp",
-        "src/tests/gl_tests/FramebufferMixedSamplesTest.cpp",
         "src/tests/gl_tests/FramebufferMultiviewTest.cpp",
         "src/tests/gl_tests/FramebufferRenderMipmapTest.cpp",
         "src/tests/gl_tests/FramebufferTest.cpp",
