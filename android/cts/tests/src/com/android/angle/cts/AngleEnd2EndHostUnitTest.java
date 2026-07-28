@@ -164,6 +164,65 @@ public class AngleEnd2EndHostUnitTest {
         assertEquals(1, mTest.getClampedTimeoutMinutes());
     }
 
+    @Test
+    public void testBuildGtestFilterString_NoFilters() throws Exception {
+        assertEquals("", mTest.buildGtestFilterString());
+    }
+
+    @Test
+    public void testBuildGtestFilterString_OnlyGtestFilter() throws Exception {
+        OptionSetter setter = new OptionSetter(mTest);
+        setter.setOptionValue("gtest_filter", "MyTest.One");
+        assertEquals("MyTest.One", mTest.buildGtestFilterString());
+    }
+
+    @Test
+    public void testBuildGtestFilterString_OnlyIncludeFilters() throws Exception {
+        mTest.addIncludeFilter("SuiteA");
+        // TODO: The resulting string has a dangling colon ("SuiteA*:").
+        // This is not ideal because it relies on concatenating an empty mGtestFilter side effect.
+        // It should be fixed by handling an empty mGtestFilter cleanly.
+        // We assert this strictly to document the current behavior.
+        assertEquals("SuiteA*:", mTest.buildGtestFilterString());
+    }
+
+    @Test
+    public void testBuildGtestFilterString_MultipleIncludeFilters() throws Exception {
+        mTest.addIncludeFilter("SuiteA");
+        mTest.addIncludeFilter("SuiteB");
+        String result = mTest.buildGtestFilterString();
+        // HashSet ordering is non-deterministic
+        assertTrue(result.equals("SuiteA*:SuiteB*:") || result.equals("SuiteB*:SuiteA*:"));
+    }
+
+    @Test
+    public void testBuildGtestFilterString_IncludeFiltersAndEmptyGtestFilter() throws Exception {
+        mTest.addIncludeFilter("SuiteA");
+        OptionSetter setter = new OptionSetter(mTest);
+        setter.setOptionValue("gtest_filter", "");
+        assertEquals("SuiteA*:", mTest.buildGtestFilterString());
+    }
+
+    @Test
+    public void testBuildGtestFilterString_IncludeFiltersAndGtestFilter() throws Exception {
+        mTest.addIncludeFilter("SuiteA");
+        OptionSetter setter = new OptionSetter(mTest);
+        setter.setOptionValue("gtest_filter", "-ExcludeThis");
+        assertEquals("SuiteA*:-ExcludeThis", mTest.buildGtestFilterString());
+    }
+
+    @Test
+    public void testBuildGtestFilterString_MultipleIncludeFiltersAndGtestFilter() throws Exception {
+        mTest.addIncludeFilter("SuiteA");
+        mTest.addIncludeFilter("SuiteB");
+        OptionSetter setter = new OptionSetter(mTest);
+        setter.setOptionValue("gtest_filter", "-ExcludeThis");
+        String result = mTest.buildGtestFilterString();
+        assertTrue(
+                result.equals("SuiteA*:SuiteB*:-ExcludeThis")
+                        || result.equals("SuiteB*:SuiteA*:-ExcludeThis"));
+    }
+
     private void prepareMockDeviceForRun() throws Exception {
         mTest.setDevice(mMockDevice);
 
