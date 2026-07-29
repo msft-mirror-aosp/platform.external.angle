@@ -6707,6 +6707,7 @@ cc_defaults {
         "third_party_abseil_cpp_absl_crc_non_temporal_memcpy",
         "third_party_abseil_cpp_absl_strings_str_format",
         "third_party_abseil_cpp_absl_strings_string_view",
+        "third_party_abseil_cpp_absl_strings_strings",
     ],
     local_include_dirs: [
         "",
@@ -7453,7 +7454,6 @@ cc_defaults {
         "angle_common_auto_cflags",
         "angle_common_library_cflags",
         "buildtools_third_party_libc++_all_modules",
-        "third_party_abseil_cpp_absl_base_base_internal",
         "third_party_abseil_cpp_absl_base_config",
         "third_party_abseil_cpp_absl_base_core_headers",
         "third_party_abseil_cpp_absl_meta_type_traits",
