@@ -16,17 +16,68 @@ import sys
 
 # List of targets that do not have matching gn target generated.
 _SKIP_TARGETS = {
+    'container:btree_test':
+    'TODO(mbonadei): Fix issue with EXPECT_DEATH and uncomment.',
+    'container:container_memory_test':
+    'Disabled because container_memory_test requires -frtti',
+    'container:raw_hash_set_test':
+    'raw_hash_set_test uses typeid(), i.e., relies on RTTI.',
+    'debugging:demangle_test': 'Disabled because this test relies on RTTI',
+    'flags:commandlineflag_test':
+    'Conflicts at link_time with "parse_test" because defines the same flags.',
+    'flags:reflection_test':
+    'Conflicts at link time with "flag_test" because defines the same flags.',
+    'profiling:sample_recorder_test':
+    'TODO: Re-enable once the issue with gmock activating generic gtest printers hitting issues with -Wmicrosoft-cast.',
+    'random/internal:nanobenchmark': 'Only used for benchmarking',
+    'synchronization:blocking_counter_test':
+    'Conflicts at link time with "tracing_strong_test" because also defines strong functions for AbslInternalTraceWait and alike',
+    'synchronization:mutex_method_pointer_test': 'Doesn\'t compile.',
+    'synchronization:notification_test':
+    'Conflicts at link time with "tracing_strong_test" because also defines strong functions for AbslInternalTraceWait and alike',
     'types:any_span_test':
     'any_span_test is not ported because relies on RTTI',
 }
 
-def _ast_get_value(node):
+# Extra output added just before the target.
+_ADD_PREFIX = {
+    'flags:config':
+    '''# Since absl/flags are only used by some test binaries (e.g. in WebRTC),
+# there is no need to strip flags from mobile platforms binaries.
+# This does not affect Chromium.
+config("absl_flags_config") {
+  defines = [ "ABSL_FLAGS_STRIP_NAMES=0" ]
+ }
+ ''',
+}
+
+# Extra build rules added at the end. The reason they are needed vary per target.
+_ADD_CONTENT = {
+    'cleanup:cleanup_internal':
+    'visibility = [ "//third_party/abseil-cpp/absl/*" ]',
+    'container:hashtablez_sampler_test': 'if (is_win) { sources = [] }',
+    'container:test_allocator':
+    'deps = [ "//third_party/abseil-cpp/absl/base:config", "//third_party/googletest:gtest" ]',
+    'flags:config': 'public_configs = [ ":absl_flags_config" ]',
+    'flags:parse_test': 'if (is_ios) { sources = [] }',
+    'random:uniform_real_distribution_test': 'if (is_ios) { sources = [] }',
+    'random/internal:seed_material': 'if (is_win) {  libs = [ "bcrypt.lib" ]}',
+}
+
+
+def _ast_get_value(node, local_vars):
     if isinstance(node, ast.Constant):
         return node.value
     elif isinstance(node, ast.List):
-        return [_ast_get_value(elt) for elt in node.elts]
+        return [_ast_get_value(elt, local_vars) for elt in node.elts]
     elif isinstance(node, ast.Name):
+        if node.id in local_vars:
+            return local_vars[node.id]
         return node.id
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _ast_get_value(node.left, local_vars) or []
+        right = _ast_get_value(node.right, local_vars) or []
+        return left + right
     return None
 
 
@@ -65,7 +116,8 @@ class _Converter:
                 parts = vis.split(':')
                 pkg = parts[0]
                 rule = parts[1] if len(parts) > 1 else ''
-                gn_pkg = '//third_party/abseil-cpp/' + pkg[2:]
+                gn_pkg = '' if pkg[7:] == self.rel_path else (
+                    '//third_party/abseil-cpp/' + pkg[2:])
                 if rule == '__pkg__':
                     result.append(gn_pkg + ':*')
                 elif rule == '__subpackages__':
@@ -96,8 +148,18 @@ class _Converter:
 
     def parse_bazel(self, content):
         tree = ast.parse(content)
+        local_vars = {
+            'ABSL_DEFAULT_LINKOPTS': [],
+            'ABSL_DEFAULT_COPTS': [],
+            'ABSL_TEST_COPTS': []
+        }
         default_vis = []
         for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        local_vars[target.id] = _ast_get_value(
+                            node.value, local_vars)
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 call = node.value
                 if isinstance(call.func, ast.Name):
@@ -105,11 +167,12 @@ class _Converter:
                     if func_name == 'package':
                         for kw in call.keywords:
                             if kw.arg == 'default_visibility':
-                                default_vis = _ast_get_value(kw.value)
+                                default_vis = _ast_get_value(
+                                    kw.value, local_vars)
                     elif func_name in ('cc_library', 'cc_test'):
                         t = {'is_test': func_name == 'cc_test'}
                         for kw in call.keywords:
-                            t[kw.arg] = _ast_get_value(kw.value)
+                            t[kw.arg] = _ast_get_value(kw.value, local_vars)
                         if 'visibility' not in t and default_vis:
                             t['visibility'] = default_vis
                         self.bazel_targets.append(t)
@@ -134,6 +197,7 @@ class _Converter:
 
             is_test = bt.get('is_test')
             rule = 'absl_test' if is_test else 'absl_source_set'
+            bazel_deps = bt.get('deps', [])
             target_name = f"{self.rel_path}:{name}"
 
             skip = _SKIP_TARGETS.get(target_name)
@@ -143,7 +207,27 @@ class _Converter:
                 out.append(f'')
                 continue
 
+            if '@google_benchmark//:benchmark_main' in bazel_deps:
+                # Porting benchmarks targets is not implemented.
+                continue
+
+            if '//absl/base:exception_safety_testing' in bazel_deps:
+                out.append(
+                    f'# skipped because chromium doesn\'t use c++ exceptions')
+                out.append(f'# {rule}("{name}")')
+                out.append(f'')
+                continue
+
+            if is_test and '@googletest//:gtest_main' not in bazel_deps:
+                out.append(
+                    f'# {name} is excluded because defines its own main function'
+                )
+                out.append(f'# {rule}("{name}")')
+                out.append(f'')
+                continue
+
             # Start writing the output.
+            out.append(_ADD_PREFIX.get(target_name, ''))
             out.append(f'{rule}("{name}") {{')
 
             if bt.get('testonly'):
@@ -156,7 +240,7 @@ class _Converter:
                     out.append(f'"{s}",')
                 out.append(']')
 
-            hdrs = bt.get('hdrs')
+            hdrs = bt.get('hdrs', []) + bt.get('textual_hdrs', [])
             if hdrs:
                 out.append('public = [')
                 for h in sorted(hdrs):
@@ -174,7 +258,7 @@ class _Converter:
                 out.append(']')
 
             gn_deps = []
-            for d in bt.get('deps', []):
+            for d in bazel_deps:
                 td = self._translate_dep(d)
                 if td:
                     gn_deps.append(td)
@@ -190,6 +274,7 @@ class _Converter:
                     out.append(f'"{d}",')
                 out.append(']')
 
+            out.append(_ADD_CONTENT.get(target_name, ''))
             out.append('}')
             out.append('')
 
@@ -230,12 +315,21 @@ def convert_all(root_dir):
     # TODO: crbug.com/524565513: walk the root dir when script is fully ready to handle all edge cases.
     for folder in [
             'algorithm',
+            'cleanup',
+            'container',
             'crc',
+            'debugging',
+            'flags',
             'functional',
+            'hash',
             'memory',
             'meta',
             'numeric',
+            'profiling',
+            'random',
+            'random/internal',
             'status',
+            'synchronization',
             'time',
             'types',
             'utility',
