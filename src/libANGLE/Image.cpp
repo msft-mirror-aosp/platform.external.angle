@@ -23,11 +23,11 @@ namespace egl
 
 namespace
 {
-gl::ImageIndex GetImageIndex(EGLenum eglTarget, const egl::AttributeMap &attribs)
+gl::SourceImageIndex GetImageIndex(EGLenum eglTarget, const egl::AttributeMap &attribs)
 {
     if (!IsTextureTarget(eglTarget))
     {
-        return gl::ImageIndex();
+        return gl::SourceImageIndex::MakeInvalid();
     }
 
     gl::TextureTarget target = egl_gl::EGLImageTargetToTextureTarget(eglTarget);
@@ -36,16 +36,17 @@ gl::ImageIndex GetImageIndex(EGLenum eglTarget, const egl::AttributeMap &attribs
 
     if (target == gl::TextureTarget::_3D)
     {
-        return gl::ImageIndex::Make3D(mip, layer);
+        return gl::SourceImageIndex::Make3D(gl::SourceLevel::Zero() + mip,
+                                            gl::SourceLayer::Zero() + layer);
     }
     else if (gl::IsCubeMapFaceTarget(target))
     {
-        return gl::ImageIndex::MakeCubeMapFace(target, mip);
+        return gl::SourceImageIndex::MakeCubeMapFace(target, gl::SourceLevel::Zero() + mip);
     }
     else
     {
         ASSERT(layer == 0);
-        return gl::ImageIndex::MakeFromTarget(target, mip, 1);
+        return gl::SourceImageIndex::MakeFromTarget(target, gl::SourceLevel::Zero() + mip, 1);
     }
 }
 
@@ -117,9 +118,9 @@ void ImageSibling::setTargetImage(const gl::Context *context,
     imageTarget->addTargetSibling(this);
 
     attributesOut->type    = imageTarget->getSourceImageIndex().getType();
-    attributesOut->level   = imageTarget->getSourceImageIndex().getLevelIndex();
+    attributesOut->level   = imageTarget->getSourceImageIndex().getLevelIndex().get();
     attributesOut->zoffset = imageTarget->getSourceImageIndex().hasLayer()
-                                 ? imageTarget->getSourceImageIndex().getLayerIndex()
+                                 ? imageTarget->getSourceImageIndex().getLayerIndex().get()
                                  : 0;
 }
 
@@ -128,7 +129,7 @@ angle::Result ImageSibling::orphanImages(const gl::Context *context,
 {
     ASSERT(outReleaseImage != nullptr);
 
-    angle::Result result = angle::Result::Continue;
+    angle::ResultAccumulator result = angle::Result::Continue;
 
     if (mTargetOf.get() != nullptr)
     {
@@ -142,11 +143,7 @@ angle::Result ImageSibling::orphanImages(const gl::Context *context,
     {
         for (Image *sourceImage : mSourcesOf)
         {
-            angle::Result orphanResult = sourceImage->orphanSibling(context, this);
-            if (orphanResult != angle::Result::Continue)
-            {
-                result = orphanResult;
-            }
+            result = sourceImage->orphanSibling(context, this);
         }
         mSourcesOf.clear();
     }
@@ -475,7 +472,7 @@ angle::Result Image::orphanSibling(const gl::Context *context, ImageSibling *sib
         }());
         mState.source = nullptr;
         mOrphanedAndNeedsInit =
-            (sibling->initState(GL_NONE, mState.imageIndex) == gl::InitState::MayNeedInit);
+            (sibling->initState(GL_NONE, mState.imageIndex.get()) == gl::InitState::MayNeedInit);
     }
     else
     {
@@ -588,7 +585,7 @@ Error Image::initialize(const Display *display, const gl::Context *context)
         mState.yuv = externalSibling->isYUV();
     }
 
-    mState.format = mState.source->getAttachmentFormat(GL_NONE, mState.imageIndex);
+    mState.format = mState.source->getAttachmentFormat(GL_NONE, mState.imageIndex.get());
 
     if (mState.colorspace != EGL_GL_COLORSPACE_DEFAULT_EXT)
     {
@@ -608,8 +605,8 @@ Error Image::initialize(const Display *display, const gl::Context *context)
         mState.yuv = gl::IsYuvFormat(mState.format.info->sizedInternalFormat);
     }
 
-    mState.size    = mState.source->getAttachmentSize(mState.imageIndex);
-    mState.samples = mState.source->getAttachmentSamples(mState.imageIndex);
+    mState.size    = mState.source->getAttachmentSize(mState.imageIndex.get());
+    mState.samples = mState.source->getAttachmentSamples(mState.imageIndex.get());
 
     if (IsTextureTarget(mState.target))
     {
@@ -661,7 +658,7 @@ gl::InitState Image::sourceInitState() const
         return mOrphanedAndNeedsInit ? gl::InitState::MayNeedInit : gl::InitState::Initialized;
     }
 
-    return mState.source->initState(GL_NONE, mState.imageIndex);
+    return mState.source->initState(GL_NONE, mState.imageIndex.get());
 }
 
 void Image::setInitState(gl::InitState initState)
@@ -671,7 +668,7 @@ void Image::setInitState(gl::InitState initState)
         mOrphanedAndNeedsInit = false;
     }
 
-    return mState.source->setInitState(GL_NONE, mState.imageIndex, initState);
+    return mState.source->setInitState(GL_NONE, mState.imageIndex.get(), initState);
 }
 
 Error Image::exportVkImage(void *vkImage, void *vkImageCreateInfo)

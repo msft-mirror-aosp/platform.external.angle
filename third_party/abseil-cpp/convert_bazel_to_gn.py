@@ -27,6 +27,8 @@ _SKIP_TARGETS = {
     'Conflicts at link_time with "parse_test" because defines the same flags.',
     'flags:reflection_test':
     'Conflicts at link time with "flag_test" because defines the same flags.',
+    'log:check_test': 'Overlaps with absl_check_test',
+    'log:log_basic_test': 'Overlaps with absl_log_basic_test',
     'profiling:sample_recorder_test':
     'TODO: Re-enable once the issue with gmock activating generic gtest printers hitting issues with -Wmicrosoft-cast.',
     'random/internal:nanobenchmark': 'Only used for benchmarking',
@@ -49,19 +51,79 @@ config("absl_flags_config") {
   defines = [ "ABSL_FLAGS_STRIP_NAMES=0" ]
  }
  ''',
+    'log:check':
+    '''# This target is banned both for 1st party and 3rd party code, use absl_check
+# in third_party code instead.
+# This header introduces CHECK macros that collides with chromium's macros.
+# Instead libraries should use ABSL_CHECK that provides the same functionality.''',
+    'log:log':
+    '''# This target is banned both for 1st party and 3rd party code. Use absl_log
+# in third_party code instead.
+# This header introduces LOG macros that collides with chromium's macros.
+# Instead libraries should use ABSL_LOG that provides the same functionality.''',
+    'log:vlog_is_on':
+    '''# This target is banned both for 1st party and 3rd party code, use ABSL_
+# prefixed macros and absl_vlog_is_on in third_party code instead.'''
 }
 
 # Extra build rules added at the end. The reason they are needed vary per target.
 _ADD_CONTENT = {
     'cleanup:cleanup_internal':
     'visibility = [ "//third_party/abseil-cpp/absl/*" ]',
-    'container:hashtablez_sampler_test': 'if (is_win) { sources = [] }',
+    'container:hashtablez_sampler_test':
+    'if (is_win) { sources = [] }',
     'container:test_allocator':
     'deps = [ "//third_party/abseil-cpp/absl/base:config", "//third_party/googletest:gtest" ]',
-    'flags:config': 'public_configs = [ ":absl_flags_config" ]',
-    'flags:parse_test': 'if (is_ios) { sources = [] }',
-    'random:uniform_real_distribution_test': 'if (is_ios) { sources = [] }',
-    'random/internal:seed_material': 'if (is_win) {  libs = [ "bcrypt.lib" ]}',
+    'flags:config':
+    'public_configs = [ ":absl_flags_config" ]',
+    'flags:parse_test':
+    'if (is_ios) { sources = [] }',
+    'log:absl_check_test':
+    'if (is_ios) { sources = [] }',
+    'log:log_sink_test':
+    'if (is_ios) { sources = [] }',
+    'log:scoped_mock_log_test':
+    'if (is_ios) { sources = [] }',
+    'log/internal:log_sink_set':
+    'if (is_android) { libs = [ "log" ]  }',
+    'log/internal:stderr_log_sink_test':
+    'if (is_apple || is_android) { sources = [] }',
+    'random:uniform_real_distribution_test':
+    'if (is_ios) { sources = [] }',
+    'random/internal:seed_material':
+    'if (is_win) {  libs = [ "bcrypt.lib" ]}',
+    'strings:strings':
+    '''public_deps = [
+    # string_view.h was once part of :strings, so string_view.h is
+    # re-exported for backwards compatibility.
+    # New code should directly depend on :string_view.
+    # TODO(crbug.com/40276308): Remove once all targets are migrated to
+    # :string_view.
+    ":string_view" ]''',
+    'strings:str_format_convert_test':
+    'if (is_fuchsia) { sources = [] }',
+    # Instead of parsing 'select', add platform-specific rules manually while there are few of those.
+    'time/internal/cctz:time_zone':
+    '''
+if (is_win) { sources += [ "src/time_zone_name_win.cc" ]
+              public += [ "src/time_zone_name_win.h" ] }
+defines = []
+if (is_apple) {
+  frameworks = [ "Foundation.framework" ]
+  # Work-around for https://github.com/llvm/llvm-project/issues/117630
+  defines += [ "_XOPEN_SOURCE=700" ]
+}
+if (is_fuchsia) {
+  deps += [
+    "//third_party/fuchsia-sdk/sdk/fidl/fuchsia.intl:fuchsia.intl_hlcpp",
+    "//third_party/fuchsia-sdk/sdk/pkg/async",
+    "//third_party/fuchsia-sdk/sdk/pkg/async-loop-cpp",
+    "//third_party/fuchsia-sdk/sdk/pkg/sys_cpp",
+    "//third_party/fuchsia-sdk/sdk/pkg/zx",
+  ]
+}''',
+    'time/internal/cctz:time_zone_name_win_test':
+    'if (is_win) { sources = [ "src/time_zone_name_win_test.cc" ] }',
 }
 
 
@@ -85,6 +147,7 @@ class _Converter:
 
     def __init__(self, path, old_gn_content=None):
         self.bazel_targets = []
+        self.packages = {}
         self.year = str(datetime.datetime.now().year)
         self.path = path
         m = re.search(r'.*/absl/(.*)', path)
@@ -95,8 +158,14 @@ class _Converter:
                 self.year = m.group(1)
 
     def _translate_dep(self, dep):
+        if dep.startswith('@do_not_use'):
+            return None
+        if dep == '//absl/' + self.rel_path:
+            return ':' + self.rel_path.split('/')[-1]
         if dep.startswith(':'):
             return dep
+        if dep.startswith('//absl/' + self.rel_path + ':'):
+            return dep[7 + len(self.rel_path):]
         if dep.startswith('//absl'):
             return '//third_party/abseil-cpp/' + dep[2:]
         if dep.startswith('@googletest'):
@@ -124,17 +193,28 @@ class _Converter:
                     result.append(gn_pkg + '/*')
                 else:
                     result.append(gn_pkg + ':' + rule)
+            if vis.startswith(':') and vis[1:] in self.packages:
+                result += self.packages[vis[1:]]
         # In bazel targets are implicitly visible to the same BUILD file
         # in gn such visibility should be explicit.
         if ':*' not in result and '//third_party/abseil-cpp/absl/*' not in result:
             result.append(':*')
         return result
 
+    def _translate_package(self, package):
+        if package.endswith('/...'):
+            return '//third_party/abseil-cpp' + package[1:-4] + "/*"
+        else:
+            path = package[7:]
+            gn_path = '' if path == self.rel_path else '//third_party/abseil-cpp/absl/' + path
+            return gn_path + ':*'
+
     # Targets that include string_view.h should depend on string_view target.
     # For backward compatibility it is possible to depend just on 'strings', but it is
     # better to depend on string_view directly.
     def _need_to_add_string_view(self, bt):
-        if "//absl/strings" not in bt.get('deps', []):
+        string_target = ':strings' if self.rel_path == 'strings' else '//absl/strings'
+        if string_target not in bt.get('deps', []):
             # If target doesn't depend on 'strings', it either doesn't use string_view,
             # or already directly depends on string_view. Skip reading source files.
             return False
@@ -169,6 +249,17 @@ class _Converter:
                             if kw.arg == 'default_visibility':
                                 default_vis = _ast_get_value(
                                     kw.value, local_vars)
+                    elif func_name == 'package_group':
+                        name = None
+                        packages = []
+                        for kw in call.keywords:
+                            if kw.arg == 'name':
+                                name = _ast_get_value(kw.value, local_vars)
+                            elif kw.arg == 'packages':
+                                for p in _ast_get_value(kw.value, local_vars):
+                                    packages.append(self._translate_package(p))
+                        if name:
+                            self.packages[name] = packages
                     elif func_name in ('cc_library', 'cc_test'):
                         t = {'is_test': func_name == 'cc_test'}
                         for kw in call.keywords:
@@ -244,6 +335,9 @@ class _Converter:
             if hdrs:
                 out.append('public = [')
                 for h in sorted(hdrs):
+                    # One exception where header is excluded
+                    if target_name == 'strings:strings' and h == 'string_view.h':
+                        continue
                     out.append(f'"{h}",')
                 out.append(']')
 
@@ -322,6 +416,8 @@ def convert_all(root_dir):
             'flags',
             'functional',
             'hash',
+            'log',
+            'log/internal',
             'memory',
             'meta',
             'numeric',
@@ -329,8 +425,10 @@ def convert_all(root_dir):
             'random',
             'random/internal',
             'status',
+            'strings',
             'synchronization',
             'time',
+            'time/internal/cctz',
             'types',
             'utility',
     ]:
