@@ -462,6 +462,16 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
         return Math.max(1, Math.min(mCtsModuleTimeoutMinutes, maxAllowedMinutes));
     }
 
+    String buildGtestFilterString() {
+        String gtestFilter = String.join("*:", mIncludeFilters);
+        if (gtestFilter.isEmpty()) {
+            gtestFilter = mGtestFilter;
+        } else {
+            gtestFilter += "*:" + mGtestFilter;
+        }
+        return gtestFilter;
+    }
+
     /** {@inheritDoc} */
     @Override
     public void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
@@ -559,12 +569,7 @@ public class AngleEnd2EndHostTest extends BaseHostJUnit4Test
             opts.setTestTimeoutMs(timeout.toMillis());
             opts.setMaxTimeToOutputMs(timeout.toMillis());
             opts.setMaxInstrumentationTimeoutMs(timeout.toMillis());
-            String gtestFilter = String.join("*:", mIncludeFilters);
-            if (gtestFilter.isEmpty()) {
-                gtestFilter = mGtestFilter;
-            } else {
-                gtestFilter += "*:" + mGtestFilter;
-            }
+            String gtestFilter = buildGtestFilterString();
             CLog.d(TAG, "gtest_filter: \"" + gtestFilter + "\"");
             if (!gtestFilter.isEmpty()) {
                 // Skip sending an arg if it's an empty string to avoid causing the invocation
