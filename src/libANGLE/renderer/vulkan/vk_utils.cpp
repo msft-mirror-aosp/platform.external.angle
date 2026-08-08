@@ -1526,7 +1526,7 @@ GLenum CalculateGenerateMipmapFilter(ContextVk *contextVk, angle::FormatID forma
 }
 
 bool HasRequiredGlobalPriority(const VkQueueFamilyGlobalPriorityProperties &globalPriorityProperty,
-                               VkQueueGlobalPriority requiredGlobalPriority)
+                               VkQueueGlobalPriorityEXT requiredGlobalPriority)
 {
     for (uint32_t i = 0; i < globalPriorityProperty.priorityCount; i++)
     {
