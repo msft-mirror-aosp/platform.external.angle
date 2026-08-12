@@ -1141,8 +1141,8 @@ deps = {
   },
 
   'third_party/perfetto': {
-    'url': Var('android_git') + '/platform/external/perfetto.git@5c17fc6e089cecec6bd75073875f57c99dcd2f02',
-    'condition': 'not build_with_chromium and checkout_angle_perfetto',
+    'url': Var('chromium_git') + '/external/github.com/google/perfetto.git' + '@' + 'be28dac0fa653fa627e0b1f0e58549d730bfb28d',
+    'condition': 'not build_with_chromium',
   },
 
   'third_party/partition_alloc': {
@@ -1221,7 +1221,7 @@ deps = {
   },
 
   'third_party/SwiftShader': {
-    'url': Var('swiftshader_git') + '/SwiftShader@a7c547b55474c3d8bde53711eae24ae0e28bbc0a',
+    'url': Var('swiftshader_git') + '/SwiftShader@26e6a4b84daf82a9381283f0e7c929c2e0a4bf2f',
     'condition': 'not build_with_chromium',
   },
 
