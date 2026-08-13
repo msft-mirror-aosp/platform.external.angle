@@ -156,7 +156,7 @@ def flattened_target(target_name: str, descs: dict, stop_at_lib: bool =True) -> 
                     # the value of "public" can be a string instead of a list.
                     existing = flattened.get(k, [])
                     if isinstance(existing, str):
-                      existing = [existing]
+                        existing = [existing]
                     # Use temporary sets then sort them to avoid a bottleneck here
                     if not isinstance(existing, set):
                         flattened[k] = set(existing)
@@ -225,6 +225,9 @@ IGNORED_INCLUDES = {
     b'loader_linux.h',
     b'loader_windows.h',
     b'optick.h',
+    b'perfetto/tracing/string_helpers.h',
+    b'perfetto/tracing/track_event.h',
+    b'perfetto/tracing/track_event_legacy.h',
     b'spirv-tools/libspirv.h',
     b'third_party/volk/volk.h',
     b'vk_loader_extensions.c',
@@ -293,6 +296,8 @@ IGNORED_DIRECTORIES = {
     '//third_party/wayland',
     '//third_party/wayland-protocols',
     '//third_party/partition_alloc',
+    '//third_party/perfetto',
+    '//third_party/protobuf',
 }
 
 def has_all_includes(target_name: str, descs: dict) -> bool:
