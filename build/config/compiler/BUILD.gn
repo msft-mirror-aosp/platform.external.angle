@@ -561,7 +561,9 @@ config("compiler") {
 
     # Enable std::vector []-operator bounds checking.
     cflags_cc += [ "-D__google_stl_debug_vector=1" ]
+  }
 
+  if (is_chromeos || is_fuchsia) {
     # Use -fdebug-types-section to avoid out-of-range relocations
     # (crbug.com/1050819). When using ThinLTO, pass the equivalent
     # to the code generator.
@@ -1582,7 +1584,7 @@ config("clang_warning_suppression") {
 # See also: https://crbug.com/40891132#comment10
 ubsan_hardening("c_array_bounds") {
   sanitizer = "array-bounds"
-  condition = !(is_asan && target_cpu == "x86") && !is_wasm
+  condition = !(is_asan && target_cpu == "x86")
 
   # Because we've enabled array-bounds sanitizing we also want to suppress
   # the related warning about "unsafe-buffer-usage-in-static-sized-array",
@@ -1596,7 +1598,6 @@ ubsan_hardening("c_array_bounds") {
 # `NOTREACHED()` at the end of such functions.
 ubsan_hardening("return") {
   sanitizer = "return"
-  condition = !is_wasm
 }
 
 config("rustc_revision") {
@@ -1765,6 +1766,15 @@ config("treat_warnings_as_errors") {
     cflags = [ "/WX" ]
   } else {
     cflags = [ "-Werror" ]
+
+    if (is_clang) {
+      # gcc doesn't support this flag.
+      cflags += [
+        # Treat #pragma message warnings (-W#pragma-messages) as fatal errors
+        # so that #pragma message does not bypass -Werror.
+        "-Werror=#pragma-messages",
+      ]
+    }
 
     # The compiler driver can sometimes (rarely) emit warnings before calling
     # the actual linker.  Make sure these warnings are treated as errors as
