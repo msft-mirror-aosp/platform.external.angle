@@ -95,7 +95,7 @@ cc_defaults {
     cflags: [
         "-DANDROID",
         "-DANDROID_NDK_VERSION_ROLL=2@30.0.15729638_1",
-        "-DCR_CLANG_REVISION=\"llvmorg-24-init-3796-g20e97c4b-2\"",
+        "-DCR_CLANG_REVISION=\"llvmorg-24-init-3796-g20e97c4b-3\"",
         "-DDYNAMIC_ANNOTATIONS_ENABLED=0",
         "-DHAVE_SYS_UIO_H",
         "-DNDEBUG",
